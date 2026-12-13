@@ -58,6 +58,10 @@ export default defineConfig({
       editLink: {
         baseUrl: 'https://github.com/kova-pl/docs/edit/main/',
       },
+      components: {
+        PageTitle: './src/components/PageTitle.astro',
+        Hero: './src/components/BookCover.astro',
+      },
       customCss: ['./src/styles/kova-theme.css'],
       expressiveCode: {
         shiki: {
@@ -68,32 +72,32 @@ export default defineConfig({
       sidebar: [
         {
           label: 'Part I · Getting Started',
-          translations: { 'zh-CN': '第一部分 · 起步' },
+          translations: { 'zh-CN': '起步' },
           autogenerate: { directory: 'getting-started' },
         },
         {
           label: 'Part II · Core Language',
-          translations: { 'zh-CN': '第二部分 · 语言核心' },
+          translations: { 'zh-CN': '语言核心' },
           autogenerate: { directory: 'core' },
         },
         {
           label: 'Part III · Memory & Errors',
-          translations: { 'zh-CN': '第三部分 · 内存、所有权与错误' },
+          translations: { 'zh-CN': '内存、所有权与错误' },
           autogenerate: { directory: 'memory' },
         },
         {
           label: 'Part IV · Concurrency & Systems',
-          translations: { 'zh-CN': '第四部分 · 并发、效果与系统编程' },
+          translations: { 'zh-CN': '并发与系统编程' },
           autogenerate: { directory: 'concurrency' },
         },
         {
           label: 'Part V · Toolchain & Agents',
-          translations: { 'zh-CN': '第五部分 · 工具链与智能体工程' },
+          translations: { 'zh-CN': '工具链与智能体工程' },
           autogenerate: { directory: 'toolchain' },
         },
         {
           label: 'Part VI · Reference Appendices',
-          translations: { 'zh-CN': '第六部分 · 参考附录' },
+          translations: { 'zh-CN': '参考附录' },
           autogenerate: { directory: 'reference' },
         },
       ],

@@ -2,6 +2,7 @@
 title: "第 14 章：无染色结构化并发"
 description: "理解 Kova 为什么拒绝 async/await 函数染色，掌握普通函数默认可挂起模型、std.task 结构化任务作用域、Channel[T]、select 多路复用，以及取消传播与单调 Deadline 超时。"
 sidebar:
+  label: "14　无染色结构化并发"
   order: 14
 ---
 

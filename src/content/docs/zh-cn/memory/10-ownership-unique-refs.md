@@ -2,6 +2,7 @@
 title: 第 10 章：所有权、@unique 与借用视图
 description: 深入理解 Kova 的值语义默认模型、@unique 线性资源、显式 move 转移、ref / ref mut / ref frozen 借用视图，以及无手写生命周期标注的内存安全机制。
 sidebar:
+  label: "10　所有权与借用视图"
   order: 10
 ---
 

@@ -2,6 +2,7 @@
 title: "附录 C：诊断码与 Lint 码索引"
 description: "Kova v0.5.0 编译器硬错误码（E0xxx / E19xx / E9901）与静态 Lint 告警码（W01xx / W10xx / W11xx / W12xx / W_PERF_*）分类索引与排障指引。"
 sidebar:
+  label: "C　诊断码与 Lint 码"
   order: 23
 ---
 

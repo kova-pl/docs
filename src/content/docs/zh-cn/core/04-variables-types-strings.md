@@ -2,6 +2,7 @@
 title: 第 4 章：变量、基础类型与字符串
 description: 深入掌握 Kova v0.5.0 的变量绑定、常量、标量类型、溢出安全算术、显式数值转换以及 String 与 f"..." 插值字符串。
 sidebar:
+  label: "04　变量、类型与字符串"
   order: 4
 ---
 

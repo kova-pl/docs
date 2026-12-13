@@ -2,6 +2,7 @@
 title: 第 9 章：包、模块与可见性
 description: 掌握 Kova v0.5.0 的 package 与多文件组织、限定导入与选择性导入、pub 可见性边界、mod.kova 清单以及标准库四层包边界。
 sidebar:
+  label: "09　包、模块与可见性"
   order: 9
 ---
 

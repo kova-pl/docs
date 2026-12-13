@@ -1,0 +1,58 @@
+---
+const { entry } = Astro.locals.starlightRoute;
+const { title, hero } = entry.data;
+---
+<section class="cover">
+  <div class="edition">Kova　/　v0.5.0</div>
+  <h1 id="_top">{title}</h1>
+  <p>{hero?.tagline}</p>
+  <div class="actions">
+    {hero?.actions?.map(({ link, text }) => <a href={link}>{text}<span aria-hidden="true">→</span></a>)}
+  </div>
+</section>
+
+<style>
+  .cover {
+    position: relative;
+    padding-block: clamp(2rem, 5vw, 4.5rem);
+    border-bottom: 1px solid var(--sl-color-gray-5);
+  }
+  /* Static rendering of the garden from kova-pl/website. */
+  .cover::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 49%;
+    z-index: -1;
+    background: url('../assets/garden.webp') center / cover;
+    mask-image: radial-gradient(ellipse 52% 51% at 53% 50%, black 40%, transparent 100%);
+  }
+  :global([data-theme=dark]) .cover::before { filter: invert(1) sepia(.3); opacity: .68; }
+  .edition {
+    display: flex;
+    align-items: center;
+    gap: .8rem;
+    font: .8125rem var(--sl-font-mono);
+    color: var(--sl-color-accent-high);
+    letter-spacing: .08em;
+  }
+  .edition::before { content: ""; width: 2rem; height: 1px; background: var(--kova-ochre); }
+  h1 {
+    font-size: clamp(2rem, 4.25vw, 3.35rem);
+    color: var(--sl-color-white);
+    letter-spacing: -.04em;
+    line-height: 1.25;
+    font-weight: 600;
+    margin-block: 1.1rem;
+  }
+  p { width: 49%; max-width: 32rem; line-height: 1.85; color: var(--sl-color-gray-2); }
+  .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1.25rem; margin-top: 1.7rem; }
+  a { color: var(--sl-color-accent-high); display: inline-flex; align-items: center; gap: .55rem; font-size: .94rem; text-decoration: none; }
+  a:first-child { background: var(--sl-color-white); color: var(--sl-color-black); padding: .6rem 1.1rem; border-radius: .35rem; }
+  a:hover { text-decoration: underline; text-underline-offset: .25em; }
+  @media (max-width: 46rem) {
+    p { width: 100%; }
+    .cover::before { inset: -1rem 0 auto auto; width: 38%; height: 5rem; }
+    .actions { gap: 1rem; }
+    a { font-size: .875rem; }
+  }
+</style>

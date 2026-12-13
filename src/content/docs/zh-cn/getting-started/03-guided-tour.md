@@ -2,6 +2,7 @@
 title: 第 3 章：Kova 快速导览
 description: 通过一个完整的日志统计小程序，一次性体验 Kova v0.5.0 的类型、模式匹配、容器、错误处理、defer/errdefer 与测试。
 sidebar:
+  label: "03　快速导览"
   order: 3
 ---
 

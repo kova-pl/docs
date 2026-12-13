@@ -2,6 +2,7 @@
 title: "第 20 章：测试、Lint、消毒器与 WebAssembly"
 description: "掌握 Kova 的原生 @test 与 todo: 预期失败契约、std.testing 确定性测试域、kova fmt/lint/doc/lsp 开发工具、Address/Thread/Memory 消毒器，以及 wasm32/wasip2/wasm64 与 --wasm-split-plan 分层构建。"
 sidebar:
+  label: "20　测试、Lint 与 Wasm"
   order: 20
 ---
 

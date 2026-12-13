@@ -2,6 +2,7 @@
 title: 第 8 章：Trait、静态与动态派发
 description: 理解 Kova 的 Trait 定义、关联类型、永久禁止默认方法体的核心铁律（E0723）、泛型静态派发、dyn Trait 胖指针动态派发以及 @derive。
 sidebar:
+  label: "08　Trait 与派发"
   order: 8
 ---
 

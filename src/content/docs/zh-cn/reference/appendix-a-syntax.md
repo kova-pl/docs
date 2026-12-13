@@ -2,6 +2,7 @@
 title: "附录 A：关键字、运算符与语法速查表"
 description: "Kova v0.5.0 完整关键字表、上下文关键字、运算符优先级与语义、类型与泛型记法、模式与控制流速查手册（核对自 compiler/fmt_rules.kova）。"
 sidebar:
+  label: "A　语法速查表"
   order: 21
 ---
 

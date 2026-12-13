@@ -2,6 +2,7 @@
 title: 第 11 章：defer、errdefer 与 destroy(move self)
 description: 掌握 Kova 的显式确定性清理体系：defer 与 errdefer 的 LIFO 精确语义、唯一规范析构方法 destroy(move self)、部分初始化回滚模式与 @must_use。
 sidebar:
+  label: "11　资源清理与析构"
   order: 11
 ---
 

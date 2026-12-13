@@ -2,6 +2,7 @@
 title: "附录 B：全部 18 个公开 @ 注解完整参考"
 description: "Kova v0.5.0 严格冻结的 18 个应用级公开注解完整规格：适用目标、可重复性、命名参数语法、冲突规则、错误码与标准示例（核对自 docs/annotations.md 与 compiler/annotations.kova）。"
 sidebar:
+  label: "B　公开注解参考"
   order: 22
 ---
 

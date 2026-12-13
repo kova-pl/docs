@@ -2,6 +2,7 @@
 title: "附录 E：从 v0.4.7 迁移到 v0.5.0"
 description: "Kova v0.4.7 到 v0.5.0 单次破坏性切面（Option A Cutover）完整迁移手册：定长数组 [N]T、后缀 ?、容器容量与 destroy(move self) 统一、sql/cmd/log 模板退役、注解冻结与标准库四层拆分。"
 sidebar:
+  label: "E　迁移到 v0.5.0"
   order: 25
 ---
 

@@ -2,6 +2,7 @@
 title: 第 6 章：函数、结构体与枚举
 description: 系统学习 Kova 的函数签名与闭包、结构体定义与展开更新、impl 方法接收者（self/mut self/move self）、枚举代数类型、type 别名与 @repr 布局控制。
 sidebar:
+  label: "06　函数、结构体与枚举"
   order: 6
 ---
 

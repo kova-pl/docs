@@ -2,6 +2,7 @@
 title: "附录 D：从 Rust / Go / Zig / C++ 迁移到 Kova"
 description: "面向 Rust、Go、Zig 与 C++ 工程师的 Kova v0.5.0 快速心智映射表、并发与内存模型对照，以及最容易踩中的迁移陷阱。"
 sidebar:
+  label: "D　从其他语言迁移"
   order: 24
 ---
 

@@ -1,49 +1,16 @@
 ---
 title: Kova Language Book
-description: Official documentation for the Kova v0.5.0 systems programming language.
+description: Learn Kova with the v0.5.0 language book, currently available in Simplified Chinese.
 template: splash
 hero:
-  title: Kova v0.5.0 Documentation
-  tagline: Explicit, deterministic, native-fast — the systems programming language designed for human engineers and AI agents to verify together.
-  image:
-    file: ../../assets/kova-logo.svg
-    alt: Kova emblem
+  tagline: Kova is an experimental systems language designed to help AI agents write verifiable code. It targets fast builds and predictable latency without a global garbage collector.
   actions:
-    - text: 阅读简体中文完整版（已上线）
+    - text: Read in Chinese
       link: ./zh-cn/
-      icon: right-arrow
-      variant: primary
-    - text: GitHub Repository
-      link: https://github.com/kova-pl/kova
-      icon: external
-      variant: minimal
+    - text: Quick tour (中文)
+      link: ./zh-cn/getting-started/03-guided-tour/
 ---
 
-import { Card, CardGrid, Aside } from '@astrojs/starlight/components';
+import Contents from '../../components/Contents.astro';
 
-<Aside type="note" title="Multi-language edition status">
-  The complete **Simplified Chinese (`zh-cn`) edition** of the Kova v0.5.0 Language Book is live now. The **English (`en`) edition** is being translated next and shares the exact same multi-language URL architecture — use the language switcher in the top navigation bar at any time.
-</Aside>
-
-<CardGrid>
-  <Card title="简体中文完整版（v0.5.0）" icon="open-book">
-    包含全部六大部分、20 章正文与 5 篇参考附录，覆盖核心语法、显式所有权与内存管理、无染色结构化并发、静态效果系统、工具链与智能体工程工作流。
-
-    [进入中文首页 →](./zh-cn/)
-  </Card>
-  <Card title="快速上手" icon="rocket">
-    从安装工具链到构建你的第一个零 GC、带显式错误传播与 Arena 管理的原生二进制程序。
-
-    [开始第 1 章：为什么是 Kova →](./zh-cn/getting-started/01-why-kova/)
-  </Card>
-  <Card title="核心语法与所有权" icon="puzzle">
-    方括号泛型 `Vec[T]`、定长数组 `[N]T`、后缀传播 `?` / `??` / `catch`、线性资源 `@unique` 与 `defer` / `errdefer`。
-
-    [浏览语言核心 →](./zh-cn/core/04-variables-types-strings/)
-  </Card>
-  <Card title="v0.5.0 设计基线" icon="document">
-    18 个公开 `@` 注解、统一容量与归还契约 `CapacityRejected[T]`、`destroy(move self)` 规范析构以及机器可验证诊断。
-
-    [了解标准库与内存模型 →](./zh-cn/memory/12-memory-managers-containers/)
-  </Card>
-</CardGrid>
+<Contents />

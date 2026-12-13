@@ -2,6 +2,7 @@
 title: "第 17 章：unsafe 与 C 互操作"
 description: "掌握 Kova 的最小化 unsafe 边界、extern \"C\" 外部函数声明、@repr(.c) 内存布局、@export 符号导出、kova bindgen 头文件绑定、kova emit-header C99 头文件生成，以及 --shared 动态库与 --freestanding-archive 独立归档构建。"
 sidebar:
+  label: "17　unsafe 与 C 互操作"
   order: 17
 ---
 
