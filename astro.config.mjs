@@ -12,8 +12,15 @@ const kovaShikiLang = {
   aliases: ['keel'],
 };
 
+const cnamePath = new URL('./public/CNAME', import.meta.url);
+const hasCustomDomain = fs.existsSync(cnamePath);
+const customDomain = hasCustomDomain ? fs.readFileSync(cnamePath, 'utf-8').trim() : '';
+const site = process.env.SITE_URL || (customDomain ? `https://${customDomain}` : 'https://kova-pl.github.io');
+const base = process.env.BASE_PATH || (customDomain ? '/' : '/docs');
+
 export default defineConfig({
-  site: 'https://docs.kova-lang.org',
+  site,
+  base,
   image: {
     service: passthroughImageService(),
   },
