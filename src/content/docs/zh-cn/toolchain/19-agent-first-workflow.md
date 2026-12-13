@@ -2,6 +2,7 @@
 title: "第 19 章：Agent 原生工程工作流"
 description: "掌握 Kova 为 AI Agent 与人类协作打造的工具链原语：kova query --json 零幻觉 API 卡片、--format=agent 极简诊断预算、--diagnostic-page 分页、--explain-trace 效应调用链展开、--emit-analysis 静态导出、--ci-governance 验证棘轮，以及高命中率 AGENTS.md 编写实践。"
 sidebar:
+  label: "19　Agent 工程工作流"
   order: 19
 ---
 

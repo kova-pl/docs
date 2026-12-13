@@ -2,6 +2,7 @@
 title: 第 12 章：内存管理器与标准容器契约
 description: "深入理解 Kova 的分层内存模型、ArenaMgr 与 with (mem: ...) 作用域分配、std.alloc 底层分配器，以及 v0.5.0 统一的容器容量、零分配构造与 CapacityRejected[T] 所有权归还契约。"
 sidebar:
+  label: "12　内存管理器与容器"
   order: 12
 ---
 

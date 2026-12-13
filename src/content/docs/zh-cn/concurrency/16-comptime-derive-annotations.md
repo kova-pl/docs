@@ -2,6 +2,7 @@
 title: "第 16 章：comptime、@derive 与类型化切面注解"
 description: "理解 Kova 为什么拒绝过程宏黑盒，掌握受控编译期求值与反射、确定性 @derive 配方、@annotation 用户自定义类型化模式、@cfg 条件编译与 @json 线协议配置。"
 sidebar:
+  label: "16　编译期求值与派生"
   order: 16
 ---
 

@@ -2,6 +2,7 @@
 title: 第 1 章：为什么是 Kova
 description: 理解 Kova 的核心设计哲学、权衡取舍，以及它为何同时面向人类系统工程师与 AI 编程智能体。
 sidebar:
+  label: "01　为什么是 Kova"
   order: 1
 ---
 

@@ -2,6 +2,7 @@
 title: "第 15 章：静态效应与 18 个公开注解"
 description: "掌握 Kova 的静态效应约束（@pure、@no_alloc、@no_suspend、@io）、@unique 线性资源权威、持锁区间自动局部 @no_suspend 护栏（E0975），以及 18/18 公开注解预算冻结设计。"
 sidebar:
+  label: "15　静态效应与注解"
   order: 15
 ---
 

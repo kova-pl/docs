@@ -1,0 +1,26 @@
+---
+const { title } = Astro.locals.starlightRoute.entry.data;
+const prefix = title.match(/^(第 \d+ 章|附录 [A-Z])：/);
+---
+<h1 id="_top">
+  {prefix && <span>{prefix[1]}</span>}
+  {title.slice(prefix?.[0].length ?? 0)}
+</h1>
+
+<style>
+  h1 {
+    margin-top: 1rem;
+    color: var(--sl-color-white);
+    font-size: var(--sl-text-h1);
+    line-height: 1.4;
+    font-weight: 600;
+    text-wrap: pretty;
+  }
+  span {
+    display: block;
+    color: var(--sl-color-accent-high);
+    font: 500 .8125rem/1.5 var(--sl-font);
+    letter-spacing: .12em;
+    margin-bottom: .55rem;
+  }
+</style>

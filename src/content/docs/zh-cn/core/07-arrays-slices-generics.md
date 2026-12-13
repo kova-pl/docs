@@ -2,6 +2,7 @@
 title: 第 7 章：定长数组、切片与泛型
 description: 掌握 Kova v0.5.0 的 [N]T 定长数组、[]T 与 []mut T 切片视图、方括号泛型语法以及 const N 常量泛型。
 sidebar:
+  label: "07　数组、切片与泛型"
   order: 7
 ---
 

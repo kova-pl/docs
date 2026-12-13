@@ -2,6 +2,7 @@
 title: 第 2 章：安装与开发环境
 description: 安装 Kova v0.5.0 工具链、配置环境变量与 CI、验证 kova CLI 命令并搭建高效本地开发体验。
 sidebar:
+  label: "02　安装与开发环境"
   order: 2
 ---
 

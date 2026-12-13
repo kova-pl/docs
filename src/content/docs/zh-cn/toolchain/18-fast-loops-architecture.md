@@ -2,6 +2,7 @@
 title: "第 18 章：极速闭环架构：编译快、内存省、写盘少"
 description: "深入 Kova 编译器的工程架构：函数级 .bmeta 摘要防火墙、CGU 早截断与确定性生命周期、零 .ll 落盘内存直传 LLVM 23、全局 CAS 缓存与 2 GiB 滑动配额、编译内存预算门禁，以及与 Rust / Go 的客观对比。"
 sidebar:
+  label: "18　增量构建与资源开销"
   order: 18
 ---
 

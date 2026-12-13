@@ -2,6 +2,7 @@
 title: 第 5 章：控制流与模式匹配
 description: 掌握 Kova 的条件表达式、穷尽 match 模式匹配、let ... else 守卫、for/while 循环以及与可选值/错误配合的控制流惯用法。
 sidebar:
+  label: "05　控制流与模式匹配"
   order: 5
 ---
 

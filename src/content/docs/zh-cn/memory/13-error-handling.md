@@ -2,6 +2,7 @@
 title: 第 13 章：错误处理与传播体系
 description: 全面掌握 Kova v0.5.0 的分层错误处理模型：Option 与 Result、后缀 ?、?.、??、let...else、orelse、catch、错误联合、std.err.AnyError 诊断链与 I/O 截止时间边界。
 sidebar:
+  label: "13　错误处理与传播"
   order: 13
 ---
 
