@@ -26,6 +26,14 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       </section>
     ))}
   </div>
+  <section class="stdlib-section">
+    <h3><span>STD</span>{zh ? '标准库参考 (std / x)' : 'Standard Library Reference (std / x)'}</h3>
+    <div class="stdlib-grid">
+      {chapters.filter(({ id }) => id.startsWith('zh-cn/stdlib/')).map(({ id, data }) => (
+        <a lang="zh-CN" href={base + '/' + id + '/'}>{data.sidebar.label ?? data.title}</a>
+      ))}
+    </div>
+  </section>
 </nav>
 
 <style>
@@ -34,6 +42,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   h2 { font-size: 1.4rem; }
   p { margin-top: .5rem; color: var(--sl-color-gray-2); }
   .parts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap: 2rem 3rem; margin-top: 1.5rem; }
+  .stdlib-section { margin-top: 2.25rem; }
+  .stdlib-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: .15rem 2rem; }
   h3 { font-size: 1rem; padding-bottom: .6rem; margin-bottom: .5rem; border-bottom: 1px solid var(--sl-color-gray-5); }
   span { display: inline-block; width: 2.1rem; font: 1rem Georgia,serif; color: var(--sl-color-accent-high); }
   a { display: block; padding-block: .32rem; color: var(--sl-color-gray-2); text-decoration: none; font-size: .94rem; font-variant-numeric: tabular-nums; }

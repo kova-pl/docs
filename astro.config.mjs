@@ -100,6 +100,12 @@ export default defineConfig({
           translations: { 'zh-CN': '参考附录' },
           autogenerate: { directory: 'reference' },
         },
+        {
+          label: 'Standard Library Reference',
+          translations: { 'zh-CN': '标准库参考 (std / x)' },
+          collapsed: false,
+          autogenerate: { directory: 'stdlib' },
+        },
       ],
     }),
   ],
