@@ -119,7 +119,7 @@ fn eval_scorer(s: dyn Scorer, bonus: i64) -> i64 {
     return s.score(bonus) + s.tag()
 }
 
-pub fn main() -> i64 {
+fn main() {
     let b = Bot { base: 7, mult: 3 }
     let h = Human { points: 50 }
 
@@ -133,8 +133,6 @@ pub fn main() -> i64 {
     // 3. 托管堆引用 `new Human { ... }` 同样可直接转为 `dyn Scorer`（零额外分配）
     let heap_h = new Human { points: 30 }
     let r3 = eval_scorer(heap_h, 4)     // 238
-
-    return 0
 }
 ```
 

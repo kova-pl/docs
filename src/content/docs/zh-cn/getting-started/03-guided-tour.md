@@ -128,8 +128,7 @@ pub fn format_report(lines: []String) -> Result[String, ParseErr] {
     return Ok(f"samples={summary.count}, avg={avg}ms, max={summary.max_ms}ms")
 }
 
-@io
-pub fn main() -> i64 {
+fn main() {
     let raw: [5]String = [
         "# api gateway latency (ms)",
         "12",
@@ -146,7 +145,6 @@ pub fn main() -> i64 {
         }
     }
     println(report)
-    return 0
 }
 
 @test("valid latency samples compute summary")
@@ -230,10 +228,11 @@ Kova 不依赖隐式析构触发时机。创建了拥有堆内存的 `samples` �
 
 ### 7. 静态效果注解
 
-示例中的函数带有 `@pure`、`@no_alloc`、`@no_suspend` 和 `@io`：
+示例中的函数带有 `@pure`、`@no_alloc` 和 `@no_suspend`（完整效应集还包括用于显式声明 I/O 边界的 `@io`）：
 
 - 编译器会**静态验证**标注了 `@pure` 或 `@no_alloc` 的函数体内确实没有调用带副作用或堆分配的函数；
-- 这些注解不是“仅供参考的注释”，而是编译器与调用方共同遵守的强契约。
+- 这些注解不是“仅供参考的注释”，而是编译器与调用方共同遵守的强契约；
+- 入口函数 `fn main()` 默认返回退出码 `0` 且无需标注 `pub` 或 `@io`，只有在需要返回自定义退出码时才写成 `fn main() -> i64`。
 
 ### 8. `f"..."` 字符串插值与一等 `@test`
 

@@ -111,12 +111,12 @@ kova_version = "0.5.0"
 ```kova
 package hello_kova
 
-@io
-pub fn main() -> i64 {
+fn main() {
     println("Hello, Kova v0.5.0!")
-    return 0
 }
 ```
+
+> **提示**：入口函数 `fn main()` 默认返回退出码 `0`，无需书写 `pub`、`@io` 或 `-> i64`；只有在需要返回自定义退出码时，才写成 `fn main() -> i64`。
 
 现在依次运行检查、格式化与执行：
 
