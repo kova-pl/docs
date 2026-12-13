@@ -1,0 +1,134 @@
+---
+title: Kova 语言程序设计
+description: Kova v0.5.0 官方语言文档：显式、确定、原生极速的系统编程语言。
+template: splash
+hero:
+  title: Kova 语言程序设计
+  tagline: 显式 · 确定 · 原生极速 —— 为人类工程师与 AI 智能体共同验证而设计的系统编程语言（v0.5.0）。
+  image:
+    file: ../../../assets/kova-logo.svg
+    alt: Kova 徽标
+  actions:
+    - text: 从第 1 章开始阅读
+      link: /zh-cn/getting-started/01-why-kova/
+      icon: right-arrow
+      variant: primary
+    - text: 5 分钟导览
+      link: /zh-cn/getting-started/03-guided-tour/
+      icon: open-book
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/kova-pl/kova
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid, Steps, Aside } from '@astrojs/starlight/components';
+
+<Aside type="caution" title="Pre-1.0 实验阶段说明">
+  本手册对应 **Kova v0.5.0**。Kova 仍处于 1.0 之前的积极演进阶段，语言特性、标准库接口与工具链行为可能会随后续版本调整。文档中的全部语法与 API 均以 v0.5.0 规范为准。
+</Aside>
+
+## 三步开始你的第一个 Kova 程序
+
+<Steps>
+
+1. **安装预编译工具链**
+
+   从 [Kova Releases](https://github.com/kova-pl/kova/releases) 下载对应平台（macOS ARM64 / Linux x86_64 / Windows x86_64）的归档并加入 `PATH`，或使用官方 GitHub Action `kova-pl/setup-kova`。确认安装成功：
+
+   ```bash
+   kova --version
+   ```
+
+2. **创建并检查项目**
+
+   ```bash
+   kova init hello_kova
+   cd hello_kova
+   kova check
+   ```
+
+3. **编译并运行原生二进制**
+
+   ```bash
+   kova run
+   ```
+
+</Steps>
+
+## 全书导读
+
+<CardGrid>
+  <Card title="第一部分 · 起步" icon="rocket">
+    理解 Kova 背后的工程权衡，完成工具链安装，并通过一个带错误传播与确定性清理的完整 CLI 案例体验全貌。
+
+    - [第 1 章：为什么是 Kova](/zh-cn/getting-started/01-why-kova/)
+    - [第 2 章：安装与开发环境](/zh-cn/getting-started/02-installation/)
+    - [第 3 章：Kova 快速导览](/zh-cn/getting-started/03-guided-tour/)
+  </Card>
+
+  <Card title="第二部分 · 语言核心" icon="puzzle">
+    系统掌握变量绑定、数值转换、字符串插值 `f"..."`、模式匹配、结构体/枚举、定长数组 `[N]T`、方括号泛型、Trait 派发与模块系统。
+
+    - [第 4 章：变量、基础类型与字符串](/zh-cn/core/04-variables-types-strings/)
+    - [第 5 章：控制流与模式匹配](/zh-cn/core/05-control-flow-matching/)
+    - [第 6 章：函数、结构体与枚举](/zh-cn/core/06-functions-structs-enums/)
+    - [第 7 章：定长数组、切片与泛型](/zh-cn/core/07-arrays-slices-generics/)
+    - [第 8 章：Trait、静态与动态派发](/zh-cn/core/08-traits-dispatch/)
+    - [第 9 章：包、模块与可见性](/zh-cn/core/09-packages-modules/)
+  </Card>
+
+  <Card title="第三部分 · 内存、所有权与错误" icon="shield">
+    深入理解 Kova 如何在没有全局垃圾回收、也不强迫手写生命周期标注的前提下，实现可预测的内存安全与零静默丢失的错误处理。
+
+    - [第 10 章：所有权、@unique 与借用视图](/zh-cn/memory/10-ownership-unique-refs/)
+    - [第 11 章：defer、errdefer 与 destroy(move self)](/zh-cn/memory/11-defer-errdefer-destroy/)
+    - [第 12 章：内存管理器与标准容器契约](/zh-cn/memory/12-memory-managers-containers/)
+    - [第 13 章：错误处理与传播体系](/zh-cn/memory/13-error-handling/)
+  </Card>
+
+  <Card title="第四至六部分 · 并发、工具链与附录" icon="laptop">
+    涵盖无染色结构化并发、18 个公开 `@` 注解与静态效果检查、编译期求值与 `@derive`、`unsafe` 与 C FFI、快速增量构建环路、智能体工作流以及完整参考附录。
+
+    - [第 14 章：无染色结构化并发](/zh-cn/concurrency/14-uncolored-concurrency/)
+    - [第 18 章：快速开发环路与工具链架构](/zh-cn/toolchain/18-fast-loops-architecture/)
+    - [附录 A：语法速查表](/zh-cn/reference/appendix-a-syntax/)
+  </Card>
+</CardGrid>
+
+## 一眼看懂 Kova v0.5.0
+
+```kova
+package demo.intro
+
+import std.collections.{Vec}
+import std.mem.{ArenaMgr}
+
+@unique
+struct Report {
+    title: String,
+    scores: Vec[i64],
+}
+
+impl Report {
+    pub fn destroy(move self) -> void {
+        self.scores.destroy()
+    }
+}
+
+@io
+pub fn main() -> i64 {
+    let arena = ArenaMgr.new(64 * 1024)
+    defer arena.destroy()
+
+    let mut scores = Vec[i64].with_capacity(4)
+    defer scores.destroy()
+    scores.push(92)
+    scores.push(88)
+
+    let first = scores.as_slice()[0]
+    println(f"Kova v0.5.0 ready — top score: {first}")
+    return 0
+}
+```

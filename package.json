@@ -1,0 +1,17 @@
+{
+  "name": "kova-docs",
+  "type": "module",
+  "version": "0.5.0",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "start": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "astro": "astro"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.34.0",
+    "astro": "^5.7.0"
+  }
+}
