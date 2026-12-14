@@ -145,7 +145,7 @@ kova check src/main.kova --format=agent --explain-trace=E0219
 
 注意两条关键设计边界：
 1. **默认态是务实的**：不写注解的普通 `fn` 允许分配内存、允许挂起，避免在业务编排层强行铺满注解噪音；只有“需要被证明绝对不越界”的内核函数与回调类型才标注 `@pure` / `@no_alloc` / `@no_suspend`。
-2. **完整注解速查**：全部内置 `@` 注解的适用目标、参数语法与冲突矩阵，请参阅 [公开 `@` 注解参考](../reference/02-annotations/)；若确需在局部静默某条静态检查告警，可使用带非空 `reason:` 的 `@allow(<rule>, reason: "...")`（缺 `reason:` 报 `E0805`）或 `@expect(<rule>, reason: "...")`。
+2. **完整注解速查**：全部内置 `@` 注解的适用目标、参数语法与冲突矩阵，请参阅 [公开 `@` 注解参考](../../reference/02-annotations/)；若确需在局部静默某条静态检查告警，可使用带非空 `reason:` 的 `@allow(<rule>, reason: "...")`（缺 `reason:` 报 `E0805`）或 `@expect(<rule>, reason: "...")`。
 
 ---
 

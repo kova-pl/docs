@@ -147,7 +147,7 @@ kova explain E0225
 2. **明确所有权归属注释与包装**：谁分配谁释放；在 Kova 侧接管 C 分配的资源句柄时，立刻用 `@unique struct` 封装并实现 `drop`，由编译器在作用域退出时按 LIFO 自动调用 C 的 `free` 函数。
 3. **动态内存与并发检查**：对含 `unsafe` 与 C FFI 的模块运行 `kova test --sanitize=address` 与 `--sanitize=thread` 检查越界与竞争，并尽量缩小 `unsafe` 块体积，让每一行不安全代码都一目了然。
 
-关于如何使用 `kova bindgen`、`kova emit-header`、构建 `--shared` 动态库、`--emit-obj` 目标文件及 `--freestanding-archive` 独立产物，请参阅 [工程指南：多目标交付（C 集成、裸机与 WebAssembly）](../guides/03-targets-c-freestanding-wasm/)。
+关于如何使用 `kova bindgen`、`kova emit-header`、构建 `--shared` 动态库、`--emit-obj` 目标文件及 `--freestanding-archive` 独立产物，请参阅 [工程指南：多目标交付（C 集成、裸机与 WebAssembly）](../../guides/03-targets-c-freestanding-wasm/)。
 
 ---
 

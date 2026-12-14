@@ -139,7 +139,7 @@ kova explain E0804
 
 - **通用行为配方**：`Eq`、`Hash`、`Clone`、`Debug`、`Display`、`Json`。按结构体字段或枚举变体顺序确定性展开；同一 `struct`/`enum` 允许叠加多个 `@derive(...)`，但若与手写方法重名报 `E0825`，出现递归派生环报 `E0826`。
 - **布局见证配方**：`BitwiseCopy`、`AnyBitPattern`（须搭配 `@repr(.c)`，否则报 `E0946`）、`NoPadding`。
-- **`@annotation` 自定义模式**：仅可修饰纯值 `struct`（`E0804`）；必须用 `targets: [...]` 声明允许附着的目标（如 `.fn`、`.struct`、`.enum`、`.field`，误用报 `E0801`）；默认 `repeatable: false`（重复标注报 `E0802`）；缺必填字段或类型不匹配报 `E0803`。跨包使用时需声明为 `pub struct`。
+- **`@annotation` 自定义模式**：仅可修饰纯值 `struct`（`E0804`）；必须用 `targets: [...]` 声明允许附着的目标（如 `.fn`、`.struct`、`.enum`、`.field`，误用报 `E0801`）；默认 `repeatable: false`（重复标注报 `E0802`）；缺必填字段或类型不匹配报 `E0803`。跨包使用时需声明为 `pub struct`。完整端到端实战（含 `@Route` Schema、编译期校验、静态高阶切面与 `std.meta` 消费）请参阅 [高级主题：编写自定义编译期注解（以 `@Route` 为例）](../../guides/05-writing-custom-annotations/)。
 
 ### 3. `@cfg` 条件谓词矩阵
 
