@@ -6,7 +6,7 @@ sidebar:
   order: 16
 ---
 
-Kova 拒绝 C 预处理器的文本宏展开，也不需要维护独立进程或编译过程宏动态库（Proc-Macro）。编译器内置确定性沙箱 **`ComptimeVM`** 与四套正交机制：**`comptime fn` 编译期求值**、**`@derive` 确定性派生**、**`@annotation` 类型化自定义元信息**以及 **`@cfg` 声明式条件编译**。一切元编程都在普通 Kova 类型系统与静态校验之下完成。
+Kova 拒绝 C 预处理器的文本宏展开，也不需要维护独立进程或编译过程宏动态库（Proc-Macro）。语言本身提供了四套正交的编译期机制：**`comptime fn` 编译期求值**、**`@derive` 确定性派生**、**`@annotation` 类型化自定义元信息**以及 **`@cfg` 声明式条件编译**。一切元编程都在普通 Kova 类型系统与静态校验之下完成。
 
 ## 为什么放弃文本宏与过程宏
 
@@ -95,7 +95,7 @@ fn main() {
 
 ## 常见编译错误：`E0812` 与 `E0804`
 
-`ComptimeVM` 必须保持 100% 确定性与零运行时依赖，因此严格禁止在编译期上下文执行堆分配或引用不纯状态。同样，`@annotation` Schema 也必须是纯值结构体：
+编译期求值必须保持 100% 确定性与零运行时依赖，因此严格禁止在 `comptime` 上下文执行堆分配或引用不纯状态。同样，`@annotation` Schema 也必须是纯值结构体：
 
 ```kova
 package example.comptime_reject
@@ -116,7 +116,7 @@ error[E0812]: `new` allocation is not allowed in `comptime` evaluation
  --> src/main.kova:5:13
   |
 5 |     let p = new i64 { 42 }
-  |             ^^^^^^^^^^^^^^ ComptimeVM forbids dynamic `new` allocations
+  |             ^^^^^^^^^^^^^^ comptime evaluation forbids dynamic `new` allocations
 ```
 
 若尝试在 `@annotation` 结构体上同时标注 `@unique`（或包含闭包/视图字段），则会触发 **`E0804`**；若向 `comptime` 函数传入非法注解参数（如给 `@cfg` 写了未知谓词），则触发 **`E0803`**。随时用以下命令查阅解释：
@@ -128,9 +128,9 @@ kova explain E0804
 
 ---
 
-## 核心规则：`ComptimeVM`、自定义注解与 `@cfg` 谓词
+## 核心规则：`comptime`、自定义注解与 `@cfg` 谓词
 
-### 1. `ComptimeVM` 的能力与边界
+### 1. `comptime` 的能力与边界
 
 - **允许**：纯整数/浮点/布尔/字符串/定长数组计算、`comptime` 控制流、读取其他 `const` 与 `comptime fn`，以及与实验性 `std.meta` 配合做字段内省。
 - **禁止**：外部 I/O、系统时钟、随机熵、全局可变状态、`new` 分配（`E0812`）、调用非 `comptime` 私有函数（`E0811`）或循环依赖（`E0810`）。

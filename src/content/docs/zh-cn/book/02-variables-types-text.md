@@ -1,6 +1,6 @@
 ---
 title: "第 2 章：变量、标量类型与文本基础"
-description: "掌握 Kova 的默认不可变绑定、const 编译期常量、定宽标量与显式溢出语义、四类显式数值转换、UTF-8 String、f\"...\" 唯一插值模板与块表达式。"
+description: "掌握 Kova 的默认不可变绑定、const 编译期常量、定宽标量与显式溢出语义、四类显式数值转换、UTF-8 String、f\"...\" 插值字符串与块表达式。"
 ---
 
 ## 本章目标
@@ -64,7 +64,7 @@ fn test_basics() -> void {
     assert_eq(ms, 3750)
     assert_eq(low_byte, 0x34)
 
-    // 4. 块表达式与唯一插值模板 f"..."
+    // 4. 块表达式与 f"..." 插值字符串
     let fee = compute_fee(200)
     let report = f"fee={fee}, hex=0x{low_byte:x}, max={MAX_RETRIES}"
     assert_eq(report, "fee=10, hex=0x34, max=5")
@@ -97,7 +97,7 @@ fn bad_cast(n: i64) -> usize {
 }
 ```
 
-`kova check` 抛出 **`E0973`**（禁止有损或变号隐式 `as` 转换）。执行 `kova explain --diagnostic E0973` 可以看到，编译器要求你在四个语义明确的 `builtin` 转换函数中二选一，把审计意图写死在代码里：
+`kova check` 抛出 **`E0973`**（禁止有损或变号隐式 `as` 转换）。执行 `kova explain --diagnostic E0973` 可以看到，编译器要求你从四个语义明确的 `builtin` 转换函数中明确选择，把转换意图写清楚：
 
 - `builtin.to[T](x)`：静态保证无损拓宽（如 `u8 -> i64`）；
 - `builtin.try_to[T](x)`：运行期范围检查，越界或负转无符号时返回空值（第 6 章详解 `Option[T]`）；
@@ -139,7 +139,7 @@ fn bad_cast(n: i64) -> usize {
 ### 4. UTF-8 `String`、`f"..."` 与块表达式
 
 - `String` 是**不可变 UTF-8 文本值**；字面量类型为 `String`，相等比较 `==` 按内容逐字节比较，拼接统一使用 `+`（循环内反复 `+` 拼接会触发 `W1213` 告警）。
-- **`f"..."` 是 Kova v0.5.0 唯一的标签模板字符串**：支持 `{expr}` 插值、`{val:x}`/`{val:X}` 十六进制、`{val:.2}` 浮点精度，以及 `{{` / `}}` 转义字面花括号。
+- **`f"..."` 插值字符串**：支持 `{expr}` 插值、`{val:x}`/`{val:X}` 十六进制、`{val:.2}` 浮点精度，以及 `{{` / `}}` 转义字面花括号。
 - **块表达式 `{ ... }`**：花括号块本身有值，等于块内最后一条表达式的值。与函数体内惯用显式 `return expr` 不同，局部块通过尾表达式求值，让你无需先声明 `let mut` 再在分支里赋值。
 
 ---

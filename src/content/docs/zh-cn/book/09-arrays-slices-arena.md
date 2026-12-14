@@ -199,10 +199,10 @@ Kova 要求所有标准库容器遵循同一组容量动词（完整容器矩阵
 
 > **关键区分**：当 `Vec` 当前 `len == 3, cap == 4` 时，`reserve(4)` 会把容量扩到至少 `3 + 4 = 7`；而 `reserve_total(4)` 发现容量已足 `4` 则什么都不做。
 
-### `ArenaMgr` 的两个静态治理红线
+### `ArenaMgr` 的两条常见误用
 
-Static Lint 会主动守卫两条 `ArenaMgr` 常见误用（在 `--preset=agent` 下直接阻断编译）：
-1. **`W1210`（`unbounded_arena_literal`）**：禁止给 `ArenaMgr.new(...)` 传入 `i64.MAX` 这类无界字面量，必须设定明确的字节配额预算（如 `64 * 1024`）。
+编译器静态检查会主动拦截两类 `ArenaMgr` 误用：
+1. **`W1210`（`unbounded_arena_literal`）**：禁止给 `ArenaMgr.new(...)` 传入 `i64.MAX` 这类无界字面量，必须设定明确的字节上限（如 `64 * 1024`）。
 2. **`W1211`（`loop_accumulated_arena`）**：禁止在循环外部创建 `ArenaMgr` 却在循环体每次迭代中不断向其分配累积（导致内存随迭代次数线性上涨直到循环结束）。正确做法是**把 `ArenaMgr` 下沉到循环单次迭代内部**，让每次迭代结束时的 `defer arena.destroy()` 即时回收该次迭代的临时内存。
 
 ---

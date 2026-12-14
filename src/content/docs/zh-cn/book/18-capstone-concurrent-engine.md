@@ -6,11 +6,11 @@ sidebar:
   order: 18
 ---
 
-前面六章分别建立了泛型单态化、Trait 派发、静态效应传播、无染色并发、编译期求值与安全布局边界。本章把它们焊接成一个完整的生产级骨架——**可验证并发任务引擎（Verifiable Concurrent Task Engine）**，并由编译器静态守住四条架构契约：
+前面六章分别建立了泛型单态化、Trait 派发、静态效应传播、无染色并发、编译期求值与安全布局边界。本章把它们焊接成一个完整的生产级骨架—— **可验证并发任务引擎**（Verifiable Concurrent Task Engine），并由编译器静态守住四条架构契约：
 
 1. **核心算子静态纯洁**：任务评分、优先级判定与分片校验全部封装在 `@pure @no_alloc @no_suspend` 内核中。
 2. **每帧/每批 Arena 确定性清零**：临时批次缓冲在单帧词法块内创建 `ArenaMgr` 并在帧尾通过 `defer frame_arena.destroy()` 整块收回，绝不跨帧累积内存。
-3. **无染色结构化并发 + 绝对预算**：`TaskMgr` + `TaskScope` + `Channel` + `select` + `Deadline` 保证所有 Worker 在截止时间前有序排干。
+3. **无染色结构化并发 + 绝对截止时间**：`TaskMgr` + `TaskScope` + `Channel` + `select` + `Deadline` 保证所有 Worker 在截止时间前有序排干。
 4. **超时可测、构建可剖析**：通过 `@test` 验证正常与超时取消路径，并用 `kova build --timings` 定位编译耗时瓶颈。
 
 ## 引擎架构与分层设计

@@ -39,9 +39,9 @@ logaudit/
 - **包内共享实现**：同包内不同文件中的非 `pub` 函数、结构体、私有字段彼此可见；
 - **文件独立 `import`**：每个 `.kova` 文件必须独立声明自己的 `import`——`main.kova` 导入的 `std.fs` 绝不会隐式泄漏进 `cli.kova`。任何单个文件拿给人类或智能体审阅，都能在顶部 10 行内看清全部外部依赖。
 
-### `import` 语法与排序
+### `import` 导入语法
 
-Kova 支持包限定导入与花括号选择性导入，**彻底禁止通配符导入（如 `import pkg.*`，报错 `E0152`）**与**循环包依赖（报错 `E0150`）**：
+Kova 支持包限定导入与花括号选择性导入，**彻底禁止通配符导入（如 `import pkg.*`，报错 `E0152`）** 与 **循环包依赖（报错 `E0150`）**：
 
 ```kova
 // 1. 包限定导入（推荐默认）与别名
@@ -53,13 +53,9 @@ import std.collections.{Vec, CapacityRejected}
 import logaudit.config.{AuditRule, ConfigErr as ParseError}
 ```
 
-运行 `kova fmt` 时，编译器会自动去重并按两段稳定排序每个文件顶部的 `import`：
-1. 标准库（`std` 与 `std.*`）按字典序排在前面；
-2. 空一行后，项目内部包与 `x.*` 扩展包按字典序排在后面。
+### 清单文件 `mod.kova` 与标准库边界
 
-### 清单文件 `mod.kova` 与四层标准库边界
-
-项目根目录的 `mod.kova` 声明项目元信息、版本约束、实验性标准库授权与能力审计清单：
+项目根目录的 `mod.kova` 声明项目元信息、版本约束、实验性标准库授权与能力范围：
 
 ```kova
 Mod { name: "logaudit", edition: "0.5" }
@@ -70,9 +66,9 @@ allow_experimental = ["std.testing"]
 fs = ["configs", "logs"]
 ```
 
-- `allow_experimental`：按精确包名列明已授权的 `@experimental` 标准库（12 个实验包之一，如 `std.cli`、`std.testing`）；未授权导入会收到 `W0113` 告警。
-- `[capabilities]`：允许 `fs`、`net`、`env`、`proc`、`ffi`、`unsafe` 键，用于静态架构治理与审计（编译器执行模式校验）。
-- **四层边界提醒**：日常优先使用 23 个 **Tier 1 冻结核心包**（如 `std.fs`、`std.io`、`std.text`、`std.mem`、`std.collections`、`std.err`）与 13 个离线扩展包 `x.*`；内部包 `std.sys`、`std.contracts`、`std.internal`、`std.recipes` 严禁应用导入（触发 `E0925`）。完整分层目录见《语言参考 · 04 标准库契约》。
+- `allow_experimental`：按精确包名列明已授权的 `@experimental` 标准库（如 `std.cli`、`std.testing`）；未授权导入会收到 `W0113` 告警。
+- `[capabilities]`：声明包所需的系统能力范围（如 `fs`、`net`、`env`、`proc`、`ffi`、`unsafe`）。
+- **标准库与内部包边界**：日常优先使用 `std.*` 核心标准库与 `x.*` 扩展包；编译器保留的内部实现包（如 `std.internal`、`std.sys`）不允许应用代码直接导入（触发 `E0925`）。完整标准库清单见《语言参考 · 04 标准库契约》。
 
 ---
 
@@ -209,4 +205,4 @@ Kova 编译器在每个包边界维护一份**模块摘要（Module Summary）**
 | **保护不变式与编译边界** | 字段保持包内私有，仅暴露经过校验的 `pub fn try_new` | 为了图方便把内部状态字段全标 `pub`，丧失不变量与摘要防火墙 |
 | **消除循环包依赖** | 将共享领域错误与基础类型下沉到独立底层包（如 `app.types`） | 两个包互相 `import`（触发 `E0150`） |
 | **验证公开 API 契约** | 在 `tests/` 建独立集成测试包，只调用 `pub` 接口 | 把所有测试塞在生产包里且大量依赖私有字段绕过校验 |
-| **延后实现的测试** | 用 `@test("...", todo: "原因")` 记录明确理由 | 用空测试函数体或注释掉断言（受 CI 治理棘轮 `E1905` 拦截） |
+| **延后实现的测试** | 用 `@test("...", todo: "原因")` 记录明确理由 | 用空测试函数体或注释掉断言掩盖缺失实现 |

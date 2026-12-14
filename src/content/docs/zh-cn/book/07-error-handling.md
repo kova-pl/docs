@@ -144,7 +144,7 @@ kova explain E0711
 - 若在当前层兜底或转换，用 `catch err { ... }` 或 `match`；
 - 极少数确信可安全忽略的场景，必须显式写出 `let _ = ...` 留痕。
 
-> 注意：写成空恢复块 `catch {}` 同样会被 Static Lint `W1001`（`silent_catch_swallow`）拦截，且在 `--preset=agent` 下直接升为硬错误。
+> 注意：写成空恢复块 `catch {}` 同样会被 Static Lint `W1001`（`silent_catch_swallow`）拦截，避免错误被静默吞掉。
 
 ---
 
