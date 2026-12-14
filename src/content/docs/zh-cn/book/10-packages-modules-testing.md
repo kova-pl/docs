@@ -71,7 +71,7 @@ fs = ["configs", "logs"]
 ```
 
 - `allow_experimental`：按精确包名列明已授权的 `@experimental` 标准库（12 个实验包之一，如 `std.cli`、`std.testing`）；未授权导入会收到 `W0113` 告警。
-- `[capabilities]`：允许 `fs`、`net`、`env`、`proc`、`ffi`、`unsafe` 键，用于静态架构治理与审计（v0.5.0 执行模式校验）。
+- `[capabilities]`：允许 `fs`、`net`、`env`、`proc`、`ffi`、`unsafe` 键，用于静态架构治理与审计（编译器执行模式校验）。
 - **四层边界提醒**：日常优先使用 23 个 **Tier 1 冻结核心包**（如 `std.fs`、`std.io`、`std.text`、`std.mem`、`std.collections`、`std.err`）与 13 个离线扩展包 `x.*`；内部包 `std.sys`、`std.contracts`、`std.internal`、`std.recipes` 严禁应用导入（触发 `E0925`）。完整分层目录见《语言参考 · 04 标准库契约》。
 
 ---
@@ -80,7 +80,7 @@ fs = ["configs", "logs"]
 
 Kova 的可见性只有两档：**默认（包内私有）**与 **`pub`（跨包公开）**，正交作用于函数、类型、方法及结构体字段。
 
-Kova v0.5.0 的单元测试与集成测试统一使用 **`@test("...") fn ...() -> void`** 注解声明（注意：早期 `test "..." { ... }` 块语法已在 v0.5.0 退役）。
+Kova 的单元测试与集成测试统一使用 **`@test("...") fn ...() -> void`** 注解声明。
 
 ```kova
 // 文件：src/port_spec.kova

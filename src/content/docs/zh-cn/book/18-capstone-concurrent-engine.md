@@ -9,7 +9,7 @@ sidebar:
 前面六章分别建立了泛型单态化、Trait 派发、静态效应传播、无染色并发、编译期求值与安全布局边界。本章把它们焊接成一个完整的生产级骨架——**可验证并发任务引擎（Verifiable Concurrent Task Engine）**，并由编译器静态守住四条架构契约：
 
 1. **核心算子静态纯洁**：任务评分、优先级判定与分片校验全部封装在 `@pure @no_alloc @no_suspend` 内核中。
-2. **每帧/每批 Arena 确定性清零**：临时批次缓冲在单帧词法块内创建 `ArenaMgr` 并在帧尾 `defer destroy()` 整块收回，绝不跨帧累积内存。
+2. **每帧/每批 Arena 确定性清零**：临时批次缓冲在单帧词法块内创建 `ArenaMgr` 并在帧尾通过 `defer frame_arena.destroy()` 整块收回，绝不跨帧累积内存。
 3. **无染色结构化并发 + 绝对预算**：`TaskMgr` + `TaskScope` + `Channel` + `select` + `Deadline` 保证所有 Worker 在截止时间前有序排干。
 4. **超时可测、构建可剖析**：通过 `@test` 验证正常与超时取消路径，并用 `kova build --timings` 定位编译耗时瓶颈。
 
@@ -128,7 +128,6 @@ fn summarize_frame_into(
     defer frame_arena.destroy()
 
     let mut frame_scores = Vec[i64].with_capacity_in(batch.len(), frame_arena)
-    defer frame_scores.destroy()
 
     for v in batch {
         match v.tier {
@@ -222,7 +221,6 @@ pub fn run_engine(
     let mut frame_buf = Vec[JobVerdict].try_with_capacity(4) catch {
         return Err(SpawnErr.Other)
     }
-    defer frame_buf.destroy()
 
     let mut completed: usize = 0
     let mut fast_total: i64 = 0
@@ -353,11 +351,11 @@ kova lint --preset=agent --format=agent src/engine.kova
 
 ## 资源生命周期与每帧 `ArenaMgr` 回收
 
-梳理整套引擎的 `defer` 栈序是理解 Kova 确定性内存模型的关键：
+梳理整套引擎的自动 `drop` 与 `defer` 栈序是理解 Kova 确定性内存模型的关键：
 
 ```text
 run_engine 栈帧退出时（LIFO 逆序销毁）:
-  1. defer frame_buf.destroy()      ◀── 先释放结果切片缓冲
+  1. frame_buf 自动 drop            ◀── 先释放 @unique 结果切片缓冲
   2. defer scope.destroy()          ◀── 取消并排干全部仍在飞的 Worker
   3. defer active_workers.destroy() ◀── 所有 Worker 已退出，安全销毁 Mutex
   4. defer out_ch.destroy()         ◀── 销毁输出通道
@@ -367,8 +365,8 @@ main 栈帧退出时:
 ```
 
 同时，在帧循环内部：
-- 每攒够一帧调用 `summarize_frame_into`，函数内部先 `defer frame_arena.destroy()`，再 `defer frame_scores.destroy()`。
-- 函数返回时，`frame_scores` 先清理，随后 `frame_arena` 整块释放归零；下一帧重新以干净预算启动，峰值内存严格受限于 `64 KiB`（且不要传 `i64.MAX` 触发 `W1210`）。
+- 每攒够一帧调用 `summarize_frame_into`，函数内部先创建 `frame_arena` 并挂上 `defer frame_arena.destroy()`，再在其上构造 `@unique` 的 `frame_scores`。
+- 函数返回时，编译器按 LIFO 自动先对 `frame_scores` 执行 `drop`，随后 `defer frame_arena.destroy()` 整块释放归零；下一帧重新以干净预算启动，峰值内存严格受限于 `64 KiB`（且不要传 `i64.MAX` 触发 `W1210`）。
 
 ---
 

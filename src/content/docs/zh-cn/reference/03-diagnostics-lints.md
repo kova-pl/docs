@@ -8,7 +8,7 @@ sidebar:
 
 Kova 编译器诊断遵循严格前缀契约：
 - **`E` 前缀**：硬编译错误，**不可**通过 `@allow` / `@expect` / `mod.kova` 豁免（尝试豁免报 `E0807`）。
-- **`W` 前缀**：静态 Lint 与迁移告警，可通过 `--preset`、`kova.baseline.json`、`@allow(<rule>, reason: "...")`、`@expect(<rule>, reason: "...")` 或 `@deny(<rule>)` 治理。
+- **`W` 前缀**：静态 Lint 与语法诊断告警，可通过 `--preset`、`kova.baseline.json`、`@allow(<rule>, reason: "...")`、`@expect(<rule>, reason: "...")` 或 `@deny(<rule>)` 治理。
 
 ### 常用诊断与解释命令
 
@@ -31,7 +31,7 @@ kova lint --fix .                          # 自动修复标记为“可自动�
 | `E0001`–`E0003` | 词法与字面量错误 | 非法字符、`E0002` 未闭合字符串字面量、`E0003` 非法字符字面量或转义序列 |
 | `E0101` | 语法解析失败 / 非法回调 | 缺少预期词元，或传入 C FFI 的函数类型未写成 `extern "C" fn` |
 | `E0120` | 缺少类型名 | 类型位置缺失合法类型标识符 |
-| `E0121` | 已移除的错误联合语法 | 误用旧版 `T ! E`；改用 `Result[T, E]` |
+| `E0121` | 不支持的错误联合写法 | 误写 `T ! E`；统一使用 `Result[T, E]` 或 `Result[T, ErrA | ErrB]` |
 | `E0150` | 循环模块导入 | 包依赖图中存在环；将共享类型下沉至独立底层包 |
 | `E0151` | 无法解析导入路径或符号 | 检查包名拼写、目录结构或 `mod.kova` 依赖配置 |
 | `E0152` | 禁止通配符导入 | Kova 禁止 `import pkg.*`；改为包限定 `import pkg` 或显式列表 `import pkg.{A, B}` |
@@ -62,17 +62,17 @@ kova lint --fix .                          # 自动修复标记为“可自动�
 
 ---
 
-## 3. 资源、所有权、Trait 与语法演进错误（`E0700`–`E0733`）
+## 3. 资源、所有权、Trait 与禁用语法错误（`E0700`–`E0733`）
 
 | 代码 | 含义 | 触发原因与修正动作 |
 | --- | --- | --- |
-| `E0700` | 已退役 `@value` | 直接删除 `@value`（结构体与枚举默认即为纯值） |
+| `E0700` | 不支持的 `@value` 注解 | 直接删除 `@value`（结构体与枚举默认即为纯值） |
 | `E0701` | 缺少返回类型箭头 `->` | 非 `void` 函数或需显式标注返回类型时补全 `-> RetType` |
-| `E0702` | 已退役 `@context_value` | 将能力句柄改为显式函数参数传递 |
-| `E0703` | 已退役旧全局 Arena 助手 | 改用 `std.mem.ArenaMgr` 与 `with (mem: arena)` |
+| `E0702` | 不支持的 `@context_value` 注解 | 将能力句柄改为显式函数参数传递 |
+| `E0703` | 不支持的全局 Arena 助手 | 改用 `std.mem.ArenaMgr` 与 `with (mem: arena)` |
 | `E0705` | `new` 放置构造目标非法 | `new` 放置必须处于合法 `ArenaMgr` / `MemManager` 绑定上下文中 |
 | `E0707` | 视图或 Arena 引用生命周期逃逸 | 投影视图或 Arena 引用不得逃逸出其来源作用域 |
-| `E0709` | 活跃 `@unique` 资源未消费 | 作用域结束前必须 `move` 移交、解构或调用 `destroy(move self)` |
+| `E0709` | 不可自动丢弃资源或非法所有权消费 | 检查是否对需要显式处理的句柄遗漏消费（常规 `@unique` 类型由编译器在作用域退出时自动按 LIFO 调用 `drop`） |
 | `E0710`–`E0711` | 未观测或非法复制 `Result` | `Result` 禁止隐式拷贝（`E0710`），且必须通过 `?`/`catch`/`match` 显式观测（`E0711`） |
 | `E0712` | 枚举不可存放 `@view` | 移除枚举载荷中的视图类型 |
 | `E0713` | 非自有位置移出 `@unique` | 只能从自有绑定或可变自有槽位 `move` 出 `@unique` 值 |
@@ -83,7 +83,7 @@ kova lint --fix .                          # 自动修复标记为“可自动�
 | `E0722` | 缺少关联类型定义 | 在 `impl` 中补全 Trait 声明的 `type Assoc = ...` |
 | `E0723` | 缺少必需方法实现 | **Kova 永久禁止 Trait 默认方法体**，每个 `impl` 必须完整实现所有方法 |
 | `E0724` | 未知关联类型 | 移除或修正 Trait 中不存在的关联类型名 |
-| `E0725` | 已退役 `@may_suspend` | 删除该注解；普通函数默认可挂起，反面使用 `@no_suspend` |
+| `E0725` | 不支持的 `@may_suspend` 注解 | 删除该注解；普通函数默认可挂起，反面使用 `@no_suspend` |
 | `E0729` | C 回调禁止捕获闭包 | 传给 `extern "C" fn` 的闭包不得捕获任何外部环境绑定 |
 | `E0730`–`E0733` | 上下文绑定违规与元数据陈旧 | `DomainScope` 绑定位置错（`E0730`）、重复上下文绑定（`E0732`）、重编旧元数据（`E0733`） |
 
@@ -93,7 +93,7 @@ kova lint --fix .                          # 自动修复标记为“可自动�
 
 | 代码范围 | 类别 | 精确诊断码说明 |
 | --- | --- | --- |
-| `E0800`–`E0809` | 注解校验与策略规则 | `E0800` 未知或已暂停注解（`@unroll`/`@simd`/`@prefetch`/`@multiversion`）；<br/>`E0801` 注解目标不合法或误用已退役 `@todo`；<br/>`E0802` 不可重复注解重复或互斥（如 `@pure` + `@io`）；<br/>`E0803` 参数非法（空 `todo:`、无效 `@cfg`、`@hot` 传参、非冒号命名参数、`@json` 非法选项）；<br/>`E0804` `@annotation` Schema 含 `@unique`/视图/`dyn`/闭包；<br/>`E0805` `@allow`/`@expect` 缺少非空 `reason:`；<br/>`E0806` 违反 `forbid` 或泄露 `@composition_root`；<br/>`E0807` 试图用 `@allow`/`@expect`/`@deny` 操作硬错误 `E0xxx`；<br/>`E0808` 未知 Lint 规则名；<br/>`E0809` `@deny` 将告警提升为错误，或未开启预览特性 |
+| `E0800`–`E0809` | 注解校验与策略规则 | `E0800` 未知或已暂停注解（`@unroll`/`@simd`/`@prefetch`/`@multiversion`）；<br/>`E0801` 注解目标不合法或误用 `@todo`；<br/>`E0802` 不可重复注解重复或互斥（如 `@pure` + `@io`）；<br/>`E0803` 参数非法（空 `todo:`、无效 `@cfg`、`@hot` 传参、非冒号命名参数、`@json` 非法选项）；<br/>`E0804` `@annotation` Schema 含 `@unique`/视图/`dyn`/闭包；<br/>`E0805` `@allow`/`@expect` 缺少非空 `reason:`；<br/>`E0806` 违反 `forbid` 或泄露 `@composition_root`；<br/>`E0807` 试图用 `@allow`/`@expect`/`@deny` 操作硬错误 `E0xxx`；<br/>`E0808` 未知 Lint 规则名；<br/>`E0809` `@deny` 将告警提升为错误，或未开启预览特性 |
 | `E0810`–`E0814` | `comptime` 与测试转正 | `E0810` `comptime` 循环依赖，或带 `todo:` 的 `@test` 在运行期意外通过；<br/>`E0811` 在 `comptime` 中调用非 `comptime` 私有函数；<br/>`E0812` 在 `comptime` 中执行 `new` 分配；<br/>`E0814` `Option` 载荷类型非法 |
 | `E0815`–`E0819` | 布局、对齐与导出 | `E0815` `@repr` 非法（`.transparent` 非单非零字段、枚举判别式超宽、对齐非 2 的幂）；<br/>`E0816` 对齐值超出 `1..4096` 范围；<br/>`E0817` `@export` 非 C ABI 类型、修饰 `main`/方法/泛型/含 `mut`/`move` 形参或非法 C 符号名；<br/>`E0818` 重复导出相同 C 符号名 |
 | `E0825`–`E0828` | `@derive` 与线协议 | `E0825` 派生方法与手写方法重名；<br/>`E0826` 递归派生闭环；<br/>`E0827` 缺少对应前置 Trait；<br/>`E0828` JSON 线协议形状冲突 |
@@ -146,12 +146,12 @@ kova lint --fix .                          # 自动修复标记为“可自动�
 | `W0105` | `unreachable_code` | — | **是** | 永不可达的语句（如 `return` 之后） |
 | `W0106` | `shadowed_binding` | — | — | 内层绑定遮蔽外层同名变量 |
 | `W0107` | `redundant_concat` | — | — | 与空字符串的冗余拼接 |
-| `W0108` | `unclosed_handle` | — | — | 资源句柄可能未关闭或释放（补 `defer handle.destroy()`） |
+| `W0108` | `unclosed_handle` | — | — | 原始非 `@unique` 资源句柄可能未关闭（补 `defer` 清理或改用带自动 `drop` 的 `@unique` 封装） |
 | `W0109` | `must_use` | — | **是** | 忽略了标注 `@must_use` 的函数或类型返回值 |
 | `W0110` | `deprecated` | — | — | 调用了 `@deprecated` 声明，按 `replace_with` 提示迁移 |
 | `W0111` | `bare_anyerror_erasure` | — | — | 裸错误擦除；在 `?` 前补 `.context(...)` 或 `.with_field(...)` |
 | `W0113` | `experimental` | — | — | 导入了 `@experimental` 标准库（在 `mod.kova` 列入 `allow_experimental` 或加 `@allow(experimental, reason: "...")`） |
-| `W0114` | `prefix_try` | — | — | 遗留前缀 `try` 语法告警，迁移为后缀 `?` |
+| `W0114` | `prefix_try` | — | — | 前缀 `try` 语法不可用，请改用后缀 `?` |
 | `W1001` | `silent_catch_swallow` | — | **是** | 空 `catch {}` 静默吞掉错误（仅纯清理调用允许） |
 | `W1003` | `defer_after_fallible_step` | — | — | 获取资源后间隔可能失败的步骤才注册 `defer`，存在泄漏窗口 |
 | `W1004` | `select_missing_cancel_or_busy_spin` | — | — | `select` 缺少 `canceled` 分支或存在忙等风险 |

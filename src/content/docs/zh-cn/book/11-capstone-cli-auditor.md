@@ -6,7 +6,7 @@ description: "综合第 4 至第 10 章全部核心能力，从零构建多文�
 第 4 至第 10 章分别建立了所有权、错误处理、确定性清理、内存管理与模块测试的单个零件。本章将它们组合为一个完整的多文件 CLI 工具 `logaudit`，从零实现一个具备零泄漏回滚、每文件 O(1) 内存复位与脱敏错误链的日志配置审计器。
 
 在阅读和动手实现过程中，可以重点关注四条贯穿始终的工程约束：
-1. 规则解析构造器通过 `errdefer` 保证任一语法错误行 100% 零泄漏回滚；
+1. 规则解析构造器通过 `@unique` `Vec[AuditRule]` 的自动 `drop` 保证任一语法错误行 100% 零泄漏回滚；
 2. 逐行扫描使用 `std.text.split` 游标与定长 `[3]u64` 计数器，核心循环**零额外堆向量分配**；
 3. 临时命中记录托管在**每文件作用域内**的 `ArenaMgr`，单文件结束时 O(1) 整块回收（杜绝 `W1211` 跨文件累积）；
 4. 领域包只暴露 `pub` 契约与具体 `enum` 错误，CLI 入口边界统一收口为脱敏 `std.err.AnyError`。
@@ -33,14 +33,14 @@ logaudit/
 ```text
 main.kova (CLI 入口)
   ├── OsFs.open(".") + read_to_string ──▶ config.RuleSet.parse(raw, 128)
-  │                                           └── 失败时 errdefer 自动销毁 items，返回 ConfigErr
+  │                                           └── 失败时 @unique Vec 自动 drop，返回 ConfigErr
   ├── 循环遍历每个日志文件：
   │     └── scanner.scan_log_chunk(rules /* ref 借用 */, log_raw, 64 * 1024)
   │           ├── 局部 ArenaMgr.new(64 * 1024) + defer destroy()
-  │           ├── Vec[u64].with_capacity_in(..., arena) 记录每条规则命中次数
+  │           ├── Vec[u64].with_capacity_in(..., arena) 记录每条规则命中次数（退出先于 arena 自动 drop）
   │           ├── std.text.split 游标零分配按行扫描
   │           └── 返回纯值 AuditReport { counts: [3]u64, ... }（绝不逃逸 Arena）
-  └── 任意 Err 统一包装为 @unique AnyError（with_field / with_sensitive_field），打印后 defer destroy()
+  └── 任意 Err 统一包装为 @unique AnyError（with_field / with_sensitive_field），打印后自动 drop
 ```
 
 ---
@@ -57,9 +57,9 @@ kova_version = "0.5.0"
 fs = ["."]
 ```
 
-### 领域配置与 `errdefer` 回滚：`src/config.kova`
+### 领域配置与自动回滚：`src/config.kova`
 
-`RuleSet` 将内部动态数组 `items` 保持包内私有，使任何外部包都无法绕过 `RuleSet.parse` 构造空规则集（由第 10 章 `E0212` 守卫）：
+`RuleSet` 标注 `@unique`，并将内部动态数组 `items` 保持包内私有，使任何外部包都无法绕过 `RuleSet.parse` 构造空规则集（由第 10 章 `E0212` 守卫）；离开作用域时，编译器会自动 `drop` 其内部的 `Vec[AuditRule]`：
 
 ```kova
 package logaudit.config
@@ -116,8 +116,7 @@ impl RuleSet {
         let mut items = Vec[AuditRule].try_with_capacity(16) catch err {
             return Err(ConfigErr.Capacity(err))
         }
-        // 关键不变量：后续任意一步触发 `?` 或 `return Err(...)`，立即销毁已解析的规则切片
-        errdefer items.destroy()
+        // 关键不变量：后续任意一步提前返回 Err，未 move 的 items 会自动执行 drop 零泄漏回收
 
         let mut iter = split(raw, "\n")
         let mut line_no: i64 = 0
@@ -164,7 +163,7 @@ impl RuleSet {
         if items.len() == 0 {
             return Err(ConfigErr.EmptyRules)
         }
-        // 成功路径：跳过 errdefer，线性所有权完整移交给调用方
+        // 成功路径：items 所有权通过 move 移交给调用方，不再在 parse 末尾触发 drop
         return Ok(RuleSet { items: move items })
     }
 
@@ -174,10 +173,6 @@ impl RuleSet {
 
     pub fn len(self) -> i64 {
         return self.items.len()
-    }
-
-    pub fn destroy(move self) -> void {
-        self.items.destroy()
     }
 }
 ```
@@ -216,13 +211,13 @@ pub fn scan_log_chunk(
         return Err(ScanErr.BudgetTooSmall)
     }
 
-    // 每文件独立作用域 ArenaMgr：先登记 arena.destroy()，再登记派生容器的 destroy()
+    // 每文件独立作用域 ArenaMgr：先登记 defer arena.destroy()，再创建绑定其上的 per_rule_hits
+    // 退出时按 LIFO 先自动 drop per_rule_hits，再释放 arena
     let arena = ArenaMgr.new(arena_budget)
     defer arena.destroy()
 
     let rule_slice = rules.as_slice()
     let mut per_rule_hits = Vec[u64].with_capacity_in(rule_slice.len(), arena)
-    defer per_rule_hits.destroy()
 
     let mut r_init: i64 = 0
     while r_init < rule_slice.len() {
@@ -272,7 +267,7 @@ pub fn scan_log_chunk(
         i += 1
     }
 
-    // 返回纯值结构体：per_rule_hits 与 arena 借 LIFO 顺序安全析构，无任何引用逃逸
+    // 返回纯值结构体：per_rule_hits 自动 drop 后由 arena.destroy() 整块回收，无任何引用逃逸
     return Ok(AuditReport {
         lines_scanned: lines_scanned,
         counts: counts,
@@ -311,7 +306,6 @@ fn wrap_config_err(err: ConfigErr, cfg_path: String, audit_token: String) -> Any
 
 fn run_audit() -> Result[i64, AnyError] {
     let argv = args()
-    defer (move argv).destroy()
 
     ensure(argv.len() >= 3, "E_USAGE", "用法: logaudit <rules.conf> <log1> [log2...]")?
     let arg_view = argv.as_slice()
@@ -332,7 +326,6 @@ fn run_audit() -> Result[i64, AnyError] {
     let rules = RuleSet.parse(cfg_raw, 128) catch err {
         return Err(wrap_config_err(err, cfg_path, "tok-internal-audit"))
     }
-    defer rules.destroy()
 
     let mut grand_counts: [3]u64 = [0, 0, 0]
     let mut total_breached: u64 = 0
@@ -375,7 +368,6 @@ fn run_audit() -> Result[i64, AnyError] {
 
 fn main() {
     let code = run_audit() catch err {
-        defer err.destroy()
         eprintln(err.format_chain())
         return
     }
@@ -391,9 +383,9 @@ fn main() {
 
 开发过程中极易遇到两个典型失误，下面演示如何借助 Kova 工具链在秒级定位并修复。
 
-### 场景 A：误把 `per_rule_hits` 构造放在错误判断之前却漏了 `defer`
+### 场景 A：误把 `ArenaMgr` 派生切片返回到函数外部
 
-假如在 `src/scanner.kova` 里把 `let mut per_rule_hits = Vec[u64].with_capacity_in(...)` 放在了 `if arena_budget <= 0` 之前，且把 `defer` 写在 `if` 之后，运行：
+假如在 `src/scanner.kova` 里试图直接把依赖局部 `arena` 的 `per_rule_hits.as_slice()` 返回给外层调用方做汇总，运行：
 
 ```bash
 kova check --format=agent
@@ -402,17 +394,17 @@ kova check --format=agent
 编译器立即给出紧凑单点阻断诊断：
 
 ```text
-error[E0709]: unconsumed `@unique` resource `per_rule_hits` at scope exit (src/scanner.kova:28:16)
+error[E0707]: borrowed view or arena reference escapes the lifetime of `per_rule_hits` / `arena` (src/scanner.kova:74:12)
 ```
 
 此时直接执行：
 
 ```bash
-kova explain E0709
+kova explain E0707
 kova query Vec.with_capacity_in --json --schema=3
 ```
 
-`kova explain E0709` 指出提前返回的 `Err` 分支未消费 `@unique` 绑定；`kova query` 确认 `Vec.with_capacity_in` 绑定了外层 `ArenaMgr` 生命周期且需配合 `destroy(move self)`。把前置校验移到分配之前，并将 `defer per_rule_hits.destroy()` 紧贴在分配语句下一行即可消除。
+`kova explain E0707` 指出绑定在局部 `ArenaMgr` 上的容器视图不可逃逸出 `arena` 的销毁边界；`kova query` 确认 `Vec.with_capacity_in` 的后备内存归属于 `arena`。因此必须在 `per_rule_hits` 自动 `drop` 与 `arena.destroy()` 之前完成聚合，只把纯值 `AuditReport`（含定长 `[3]u64`）传出函数。
 
 ### 场景 B：把 `ArenaMgr` 提升到 `main.kova` 循环外层
 
@@ -443,7 +435,6 @@ fn test_rule_parse_and_rollback() -> void {
         assert(false, "valid config must parse")
         return
     }
-    defer rules.destroy()
     assert_eq(rules.len(), 3)
 
     let bad_cfg = "ERROR:panic:1\nBROKEN_LINE_NO_COLON\n"
@@ -459,7 +450,6 @@ fn test_scanner_counts_and_breaches() -> void {
         assert(false, "config must parse")
         return
     }
-    defer rules.destroy()
 
     let sample_log = "2026-12-14 INFO ready\n2026-12-14 WARN retry 1\n2026-12-14 ERROR panic A\n2026-12-14 ERROR panic B\n"
     let report = scan_log_chunk(rules, sample_log, 32 * 1024) catch {
@@ -496,4 +486,4 @@ kova test .
 | **规则数未知的临时计数** | 在单文件局部 `ArenaMgr` 内用 `Vec.with_capacity_in` 承载 | 在循环外复用无界全局堆或把外层 `ArenaMgr` 暴露给跨文件积累（`W1211`） |
 | **跨包错误边界** | `config`/`scanner` 返回精确 `ConfigErr`/`ScanErr`，`main` 统一升格为脱敏 `AnyError` | 让底层领域包直接依赖 `AnyError`，导致调用方与测试失去精确匹配能力 |
 | **借用与所有权分工** | `scan_log_chunk(rules: ref RuleSet, ...)` 只读借用规则集 | 每次扫描都把 `RuleSet` 克隆一份或来回 `move` 进出函数 |
-| **构造中途出错** | 解析规则时 `errdefer items.destroy()` 自动回滚半成品 | 靠手工在每个 `return Err(...)` 前复制粘贴 `items.destroy()` |
+| **构造中途出错** | 解析规则时利用 `@unique` `Vec` 自动 `drop` 回滚半成品，外部副作用配合 `errdefer` | 靠手工在每个 `return Err(...)` 前复制粘贴清理代码 |

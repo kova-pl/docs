@@ -98,6 +98,11 @@ sidebar:
 
 `Le16`、`Le32`、`Le64`、`Be16`、`Be32`、`Be64` 均为 `@repr(.c)` 且已派生 `BitwiseCopy, AnyBitPattern, NoPadding` 的纯值结构体，提供 `.new(v)`、`.get()`、`.from_bytes(...)`、`.to_bytes()`，用于跨平台零拷贝二进制协议解析。
 
+### 4.2 `@unique`、自动 `drop` 与布局约束
+
+- **`@unique` 自动析构**：标注 `@unique` 的单所有权仅移动类型定义 `drop`，编译器在绑定离开作用域（含正常返回与 `?` 早退）时按 LIFO 顺序自动调用。
+- **布局与 FFI 边界**：`@unique` 类型不可按位浅拷贝，因此不可派生 `BitwiseCopy` / `AnyBitPattern`；跨 C ABI 时不可直接作为普通 `@repr(.c)` 值类型导出（`E0225` / `E0817`），应传递不透明指针（`*mut T`）或通过句柄封装。
+
 ---
 
 ## 5. C99 ABI 类型映射与 FFI 边界规则

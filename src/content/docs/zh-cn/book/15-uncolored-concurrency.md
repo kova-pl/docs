@@ -60,7 +60,6 @@ pub fn run_fanout(mgr: TaskMgr, ids: []i64) -> Result[Vec[i64], SpawnErr] {
     let mut results = Vec[i64].try_with_capacity(ids.len()) catch {
         return Err(SpawnErr.Other)
     }
-    errdefer results.destroy()
 
     // 使用 select 多路等待：通道接收、周期心跳与结构化取消信号
     let mut received: usize = 0
@@ -97,7 +96,6 @@ fn main() {
         println(f"fanout failed: {err:?}")
         return
     }
-    defer out.destroy()
 
     println(f"collected={out.len()}")
 }
@@ -230,12 +228,12 @@ pub fn parallel_route_lookup(
         let snap = snapshot.retain()
         let hash_val = h
         scope.spawn(move || {
-            defer snap.destroy()
             // with_ref 在词法闭包内借出 ref frozen RouteConfig，全程零拷贝、无 Mutex 锁开销
             let w = snap.with_ref(|cfg: ref frozen RouteConfig| -> i64 {
                 return match_weight(cfg, hash_val)
             })
             let _ = out.send(w)
+            // 离开任务作用域时，@unique 的 snap 自动执行 drop 归还引用计数
         })?
     }
 

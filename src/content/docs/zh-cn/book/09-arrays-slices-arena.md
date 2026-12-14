@@ -9,9 +9,9 @@ description: "掌握 [N]T 定长数组、[]T/[]mut T 切片视图、容器显式
 
 ## 为什么需要分层内存与显式容量
 
-设想一个服务每收到一次请求，就要解析几十行文本、生成十几个中间节点并做字节校验。如果全部用默认堆容器逐个申请、逐个 `destroy()`：
+设想一个服务每收到一次请求，就要解析几十行文本、生成十几个中间节点并做字节校验。如果全部用默认堆容器逐个申请与释放：
 1. 每次小对象分配都走全局堆锁，推高尾延迟（Lint `W1201` `W_TAIL_ALLOC_IN_LOOP` 会专门警告循环内的无托管堆分配）；
-2. `try_push(move unique_item)` 一旦在满容队列中只返回 `bool` 或错误码，调用方交出的 `@unique` 资源就地丢失；
+2. `try_push(move unique_item)` 一旦在满容队列中只返回 `bool` 或错误码，调用方交出的 `@unique` 资源就会被就地销毁；
 3. 若为了省事把局部缓冲区引用传出请求函数，一旦底层的内存区销毁，外部立刻得到悬垂指针。
 
 Kova 将内存组织成清晰的三层模型，让同一套上层算法在“零堆分配栈存储”“`ArenaMgr` 批量区”和“动态堆容器”之间自由切换。
@@ -22,7 +22,7 @@ Kova 将内存组织成清晰的三层模型，让同一套上层算法在“零
 
 ### `[N]T`：长度在前的内联连续存储
 
-Kova v0.5.0 定长数组写作 **`[N]T`**——长度 `N` 位于类型 `T` 之前（与切片 `[]T` 统一，**不是** Rust 的 `[T; N]`）。它直接内联在栈帧或外层结构体中，编译期已知大小，**零堆分配**：
+Kova 定长数组写作 **`[N]T`**——长度 `N` 位于类型 `T` 之前（与切片 `[]T` 统一，**不是** Rust 的 `[T; N]`）。它直接内联在栈帧或外层结构体中，编译期已知大小，**零堆分配**：
 
 ```kova
 let magic: [4]u8 = [0x4B, 0x4F, 0x56, 0x41]
@@ -52,21 +52,21 @@ let all: []i64 = data[0..data.len()]
 - `.as_slice() -> []T`：只读视图；
 - `.as_mut_slice() -> []mut T`：独占可变视图。
 
-**借用铁律**：当切片视图 `s` 仍处于活跃状态时，禁止对原容器执行会重新分配或释放内存的操作（如 `push`、`reserve`、`clear`、`destroy`）——否则底层缓冲搬迁会使 `s` 悬空，编译器会在编译期直接拒绝。
+**借用铁律**：当切片视图 `s` 仍处于活跃状态时，禁止对原容器执行会重新分配或释放内存的操作（如 `push`、`reserve`、`clear`）——否则底层缓冲搬迁会使 `s` 悬空，编译器会在编译期直接拒绝。
 
 ---
 
 ## 基本用法：`ArenaMgr` 与两阶段零丢弃写入
 
 下面这段完整测试代码串联了本章三项核心机制：
-1. `ArenaMgr.new(budget)` + `with (mem: arena)` + `Vec.with_capacity_in(..., arena)` 的 **O(1) 批量回收**（注意先创建 `arena` 并登记 `defer arena.destroy()`，再创建绑定到它的 `Vec` 并登记 `defer scratch.destroy()`，由 LIFO 保证先拆容器再毁 Arena）；
+1. `ArenaMgr.new(budget)` + `with (mem: arena)` + `Vec.with_capacity_in(..., arena)` 的 **O(1) 批量回收**（先创建 `arena` 并登记 `defer arena.destroy()`，再创建绑定到它的 `Vec`；作用域退出时按 LIFO 自动先 `drop` 容器，再执行 `arena.destroy()`）；
 2. `try_reserve` + `push_reserved` 两阶段模式：先预留逻辑容量，再执行零分配写入；
 3. `CapacityRejected[T]` 在满容时把未消费的 `@unique` 元素完整退回调用方。
 
 ```kova
 package demo.mem_arena
 
-import std.collections.{CapacityRejected, CollectionErrorKind, Vec}
+import std.collections.{CapacityRejected, Vec}
 import std.collections.inline_vec.{ArrayVec}
 import std.mem.{ArenaMgr}
 
@@ -80,17 +80,12 @@ struct AuditToken {
     id: i64,
 }
 
-impl AuditToken {
-    pub fn destroy(move self) -> void { }
-}
-
 // 1. ArenaMgr：单次请求/单文件作用域批量分配，结束时整块 O(1) 释放
 fn sum_in_scoped_arena(count: i64) -> i64 {
     let arena = ArenaMgr.new(64 * 1024)
-    defer arena.destroy() // 先登记：LIFO 保证最后才销毁 arena
+    defer arena.destroy() // 先登记：LIFO 保证等 scratch 自动 drop 后再销毁 arena
 
     let mut scratch = Vec[i64].with_capacity_in(count, arena)
-    defer scratch.destroy() // 后登记：先销毁 scratch，再销毁 arena
 
     let total = with (mem: arena) {
         let header = new ParsedLine { line_no: 1, byte_len: 12 }
@@ -109,11 +104,10 @@ fn sum_in_scoped_arena(count: i64) -> i64 {
 }
 
 // 2. 两阶段预留 + 满容归还 @unique 所有权
-fn push_or_destroy(mut dst: Vec[AuditToken], move tok: AuditToken) -> bool {
+fn push_or_drop(mut dst: Vec[AuditToken], move tok: AuditToken) -> bool {
     dst.try_push(move tok) catch rejected {
-        // rejected.value 完整归还了未被消费的 tok，绝不会在失败时静默泄漏
-        let CapacityRejected { kind: _, value } = move rejected
-        value.destroy()
+        // rejected.value 完整归还了未被消费的 tok，离开作用域时自动 drop
+        let _ = rejected
         return false
     }
     return true
@@ -124,17 +118,16 @@ fn test_arena_and_inline_capacity() -> void {
     assert_eq(sum_in_scoped_arena(4), 10)
 
     let mut top = ArrayVec[AuditToken, 2].new()
-    defer top.destroy()
 
     let _ = top.try_push(AuditToken { id: 1 })
     let _ = top.try_push(AuditToken { id: 2 })
-    // 第 3 次插入超出固定容量 2：失败并原样退回第 3 个 AuditToken
+    // 第 3 次插入超出固定容量 2：失败并原样退回第 3 个 AuditToken（match 块退出时自动 drop）
     let res = top.try_push(AuditToken { id: 3 })
     let overflowed = match res {
         Ok(_) => false,
         Err(rejected) => {
             let CapacityRejected { kind: _, value } = move rejected
-            value.destroy()
+            let _ = value.id
             true
         },
     }
@@ -143,7 +136,7 @@ fn test_arena_and_inline_capacity() -> void {
 }
 ```
 
-> 注：`let res = top.try_push(AuditToken { id: 3 })` 在真实代码中请用 `match res { Ok(_) => {}, Err(rejected) => { rejected.value.destroy() } }` 精确消费 `CapacityRejected[AuditToken]`。当只需要确认“是否溢出”且容器元素是纯值时，`ArrayVec[i64, 2]` 同样直接返回 `Err(CapacityRejected[i64])`。
+> 注：当只需要确认“是否溢出”且容器元素是纯值时，`ArrayVec[i64, 2]` 同样返回 `Err(CapacityRejected[i64])`；如果希望在失败分支里把归还的 `value` 转发给备用队列，直接 `backup.push(move value)` 即可。
 
 ---
 
@@ -160,7 +153,6 @@ fn leak_arena_slice() -> []i64 {
     defer arena.destroy()
 
     let mut v = Vec[i64].with_capacity_in(4, arena)
-    defer v.destroy()
     v.push(42)
 
     return v.as_slice() // 错误！试图把属于局部 arena / v 的视图返回到函数外部
@@ -193,9 +185,9 @@ error[E0707]: borrowed view or arena reference escapes the lifetime of `v` / `ar
 | **作用域管理器 (`std.mem`)** | `ArenaMgr`、`BudgetArenaMgr`、`PoolMgr` | 指针碰撞分配 + **O(1) 整块销毁** | 单次请求解析、单文件扫描、AST/IR 构建（受配额硬限制保护） |
 | **动态堆容器 (`std.collections` / `std.bytes`)** | `Vec[T]`、`HashMap[K, V]`、`Bytes` | 按需增长，可绑定 `*_in(mgr)` | 跨函数长期存活、大小完全未知的集合 |
 
-### 标准容器容量契约（v0.5.0 统一规范）
+### 标准容器容量契约
 
-Kova v0.5.0 要求所有标准库容器遵循同一组容量动词（完整容器矩阵与所有权归还结构请查阅《语言参考 · 04 标准库契约》）：
+Kova 要求所有标准库容器遵循同一组容量动词（完整容器矩阵与所有权归还结构请查阅《语言参考 · 04 标准库契约》）：
 
 | 方法 | 后置保证（以逻辑元素计，非哈希桶数） | 失败行为 |
 | --- | --- | --- |
@@ -220,7 +212,7 @@ Static Lint 会主动守卫两条 `ArenaMgr` 常见误用（在 `--preset=agent`
 | 场景 | Do（推荐做法） | Avoid（反模式） |
 | --- | --- | --- |
 | **单轮循环处理大量临时文本** | 把 `let arena = ArenaMgr.new(64 * 1024); defer arena.destroy()` 放进循环体内部 | 在循环外建一个总 `ArenaMgr` 跑完几万个文件才释放（触发 `W1211`） |
-| **容器绑定 `ArenaMgr`** | 先 `let arena = ...; defer arena.destroy()`，再 `let v = Vec.new_in(arena); defer v.destroy()` | 先登记 `defer v.destroy()` 后登记 `defer arena.destroy()`（销毁顺序反了） |
+| **容器绑定 `ArenaMgr`** | 先 `let arena = ...; defer arena.destroy()`，再声明 `let v = Vec.new_in(arena)` | 在内层 `arena` 作用域之外创建容器却绑定到该 `arena`（生命周期倒挂） |
 | **循环内写入 `@unique` 元素** | 先 `dst.try_reserve(batch.len())?`，再在循环内调用 `push_reserved` | 每次循环都放任隐式扩容且不检查容量上限 |
-| **有界队列/栈容器满容** | 接住 `CapacityRejected[T]` 后重试、降级或 `value.destroy()` | 忽略失败归还的 `value` 导致 `@unique` 泄漏（`E0709`） |
+| **有界队列/栈容器满容** | 接住 `CapacityRejected[T]` 后重试、降级或由作用域自动 `drop` | 遇到容量错误时直接放弃上游任务或静默忽略失败结果 |
 | **需要返回可增长数据给上层** | 使用调用方传入的缓冲区/`ArenaMgr`，或返回拥有所有权的 `Vec`/`Bytes` | 试图从局部 `ArenaMgr` 返回 `[]T` 切片或 `ArenaRef`（`E0707`） |

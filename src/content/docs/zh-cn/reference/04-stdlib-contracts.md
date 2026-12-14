@@ -21,13 +21,6 @@ Kova v0.5.0 将随工具链分发的全部标准与扩展包划分为 4 个严�
 | **Layer 3: 官方离线扩展包** | `x.*`（13 包） | `x.archive`、`x.cache`、`x.config`、`x.csv`、`x.decimal`、`x.diag`、`x.dotenv`、`x.resilience`、`x.schema`、`x.semver`、`x.toml`、`x.validate`、`x.yaml` | 随主仓离线分发，聚焦应用级数据格式、配置与韧性组件，独立演进。 |
 | **Layer 4: 受限底层与内部隔离包** | `INTERNAL_ONLY`（4 包） | `std.sys`、`std.contracts`、`std.internal`、`std.recipes` | 仅供编译器、形式化验证及 `kova query --recipe` 使用；**外部应用代码导入直接报硬错误 `E0925`**。 |
 
-### 1.1 `v0.4.7 → v0.5.0` 包路径收敛与移除项
-
-- `std.wasm`、`std.web`：已移除。
-- `std.config`：已合并入 `x.config`。
-- `std.extract` 中的 `BitpackReader`：移入实验性子模块 `std.bytes.bitpack`。
-- 原 `std.{archive,cache,csv,decimal,diag,dotenv,resilience,schema,semver,toml,validate,yaml}`：全部迁出至 `x.*`。
-
 ---
 
 ## 2. `mod.kova` 清单契约
@@ -51,19 +44,17 @@ fs = ["config", "data"]
 
 ---
 
-## 3. 容器构造、容量双动词与析构契约（COL-00 / COL-01）
+## 3. 容器构造、容量双动词与自动 `drop` 契约（COL-00 / COL-01）
 
-### 3.1 构造与析构统一规范
+### 3.1 构造与释放统一规范
 
 | 操作类别 | 规范签名 | 行为与失败语义 |
 | --- | --- | --- |
 | **零分配空构造** | `T.new()` | 创建空容器，**绝对 0 次堆分配**（`@no_alloc`），关联全局默认堆；永不失败 |
 | **Fail-fast 预分配** | `T.with_capacity(cap)` | 预留至少 `cap` 个逻辑元素空间；OOM 时快速中止（Trap） |
 | **可失败预分配** | `T.try_with_capacity(cap)` | 返回 `Result[Self, CollectionErrorKind]`（`Bytes` 返回 `BytesErr`） |
-| **显式管理器注入** | `T.new_in[M: BufferManager](mgr)` / `with_capacity_in(cap, mgr)` | 绑定作用域管理器；必须先创建管理器并注册 `defer mgr.destroy()`，再创建容器并 `defer c.destroy()`（LIFO 顺序） |
-| **唯一规范析构器** | `destroy(move self) -> void` | 线性 `@unique` 容器唯一析构动词（极少数值句柄如 `ArenaMgr`、`MutIsland`、`BoundedVec` 为 `destroy(self)`；`BoundedWriter` 为 `close(self)`；`BigInt` 为 `release(self)`） |
-
-> 已废止历史动词：`.create()`、`.release()`（容器析构语境）、`.dispose()`、按值 `destroy(self)`（对 `@unique` 容器）。
+| **显式管理器注入** | `T.new_in[M: BufferManager](mgr)` / `with_capacity_in(cap, mgr)` | 绑定作用域管理器；须先创建管理器再创建容器，离开作用域时编译器按声明逆序（LIFO）自动触发 `drop`，确保容器先于管理器释放 |
+| **`@unique` 自动析构** | `drop`（编译器自动调用） | `@unique` 资源类型定义 `drop`；未消费对象在离开作用域（含正常退出与 `?` 早退）时由编译器按 LIFO 顺序自动执行 |
 
 ### 3.2 容量预留双动词矩阵
 
@@ -107,23 +98,23 @@ fs = ["config", "data"]
 
 ## 5. 标准库容器规格矩阵
 
-| 容器 | 所在包 | `@unique` / 析构 | 存储与核心契约特点 |
+| 容器 | 所在包 | 所有权与释放 | 存储与核心契约特点 |
 | --- | --- | --- | --- |
-| `Vec[T]` | `std.collections` | `@unique` / `destroy(move self)` | 动态连续数组；支持 `push_reserved`（`@no_alloc`）、`as_slice` / `as_mut_slice`、`clear_with` / `destroy_with` |
-| `BoundedVec[T]` | `std.collections` | 值句柄 / `destroy(self)` | 运行期固定 `max_len` 有界向量，绝不隐式扩容 |
-| `ArrayVec[T, const N: usize]` | `std.collections.inline_vec` | `@unique` / `destroy(move self)` | 纯栈定长容器；全操作 `@no_alloc`；满容返回 `CapacityRejected[T]` |
-| `SmallVec[T, const N: usize]` | `std.collections.inline_vec` | `@unique` / `destroy(move self)` | `len <= N` 内联在栈上（`spilled() == false`），超出后透明溢出到堆 |
-| `Bytes` | `std.bytes` | `@unique` / `destroy(move self)` | 仿射可变字节缓冲；遵循 `try_with_capacity` / `reserve*`；OOM 返回 `BytesErr` |
-| `HashMap[K, V]` | `std.collections` | `@unique` / `destroy(move self)` | `K: HashKey`；开放寻址 + 稠密有序条目；`upsert` 归还 `UpsertReplaced[K, V]` |
-| `HashSet[T]` | `std.collections` | `@unique` / `destroy(move self)` | `T: HashKey`；支持 `insert_or_return`、`insert_reserved`、确定性集合运算 |
-| `IndexMap[K, V]` / `IndexSet[K]` | `std.collections.inline_vec` | `@unique` / `destroy(move self)` | 严格保留插入顺序的哈希映射/集合；支持 `shift_remove`、`swap_remove`、`sort_by` |
-| `BTreeMap[K, V]` / `BTreeSet[T]` | `std.collections.btree` | `@unique` / `destroy(move self)` | `K: BTreeKey`；支持 `lower_bound` / `upper_bound` / `range` / `btree_get_bytes`（零分配字节探针） |
-| `Deque[T]` | `std.collections` | `@unique` / `destroy(move self)` | 环形数组双端队列；支持 `push_front_reserved` / `push_back_reserved` 与 `as_slice_ranges`（`@no_alloc @no_suspend`） |
-| `RingBuf[T]`（`RingBuffer[T]`） | `std.collections.ring_buf` | `@unique` / `destroy(move self)` | 定容环形缓冲；`push`（`@no_alloc @no_suspend`）满返回 `CapacityRejected[T]`；`push_overwrite` 返回被逐出 `Option[T]` |
-| `LruCache[K, V]` | `std.collections.lru` | `@unique` / `destroy(move self)` | 定容 LRU；`put` 返回被替换或逐出 `Option[LruEntry[K, V]]`；支持 `put_evacuated`（`V: Evacuable`） |
-| `SlotMap[T]` / `TaggedSlotMap[Tag, T]` | `std.collections` | `@unique` / `destroy(move self)` | 带实例 provenance + 32 位防 ABA 代际号（耗尽即退休槽位，不回绕）；`insert_reserved` 返回 `SlotKey` |
-| `EntityStore[T]` | `std.collections` | `@unique` / `destroy(move self)` | 基于 `SlotMap` 的实体租约仓库，防重入与同实体成对修改（`LeaseErr`） |
-| `PriorityQueue[T]` | `std.collections` | `@unique` / `destroy(move self)` | 最小堆（`create_max()` 最大堆）；同优先级按单调 `u64` 严格 FIFO（`pop` 至空重置序号）；`push_reserved` 失败归还 `CapacityRejected[PriorityItem[T]]` |
+| `Vec[T]` | `std.collections` | `@unique`（自动 `drop`） | 动态连续数组；支持 `push_reserved`（`@no_alloc`）、`as_slice` / `as_mut_slice`、`clear_with` / `destroy_with` |
+| `BoundedVec[T]` | `std.collections` | 值句柄（固定上限） | 运行期固定 `max_len` 有界向量，绝不隐式扩容 |
+| `ArrayVec[T, const N: usize]` | `std.collections.inline_vec` | `@unique`（自动 `drop`） | 纯栈定长容器；全操作 `@no_alloc`；满容返回 `CapacityRejected[T]` |
+| `SmallVec[T, const N: usize]` | `std.collections.inline_vec` | `@unique`（自动 `drop`） | `len <= N` 内联在栈上（`spilled() == false`），超出后透明溢出到堆 |
+| `Bytes` | `std.bytes` | `@unique`（自动 `drop`） | 仿射可变字节缓冲；遵循 `try_with_capacity` / `reserve*`；OOM 返回 `BytesErr` |
+| `HashMap[K, V]` | `std.collections` | `@unique`（自动 `drop`） | `K: HashKey`；开放寻址 + 稠密有序条目；`upsert` 归还 `UpsertReplaced[K, V]` |
+| `HashSet[T]` | `std.collections` | `@unique`（自动 `drop`） | `T: HashKey`；支持 `insert_or_return`、`insert_reserved`、确定性集合运算 |
+| `IndexMap[K, V]` / `IndexSet[K]` | `std.collections.inline_vec` | `@unique`（自动 `drop`） | 严格保留插入顺序的哈希映射/集合；支持 `shift_remove`、`swap_remove`、`sort_by` |
+| `BTreeMap[K, V]` / `BTreeSet[T]` | `std.collections.btree` | `@unique`（自动 `drop`） | `K: BTreeKey`；支持 `lower_bound` / `upper_bound` / `range` / `btree_get_bytes`（零分配字节探针） |
+| `Deque[T]` | `std.collections` | `@unique`（自动 `drop`） | 环形数组双端队列；支持 `push_front_reserved` / `push_back_reserved` 与 `as_slice_ranges`（`@no_alloc @no_suspend`） |
+| `RingBuf[T]`（`RingBuffer[T]`） | `std.collections.ring_buf` | `@unique`（自动 `drop`） | 定容环形缓冲；`push`（`@no_alloc @no_suspend`）满返回 `CapacityRejected[T]`；`push_overwrite` 返回被逐出 `Option[T]` |
+| `LruCache[K, V]` | `std.collections.lru` | `@unique`（自动 `drop`） | 定容 LRU；`put` 返回被替换或逐出 `Option[LruEntry[K, V]]`；支持 `put_evacuated`（`V: Evacuable`） |
+| `SlotMap[T]` / `TaggedSlotMap[Tag, T]` | `std.collections` | `@unique`（自动 `drop`） | 带实例 provenance + 32 位防 ABA 代际号（耗尽即退休槽位，不回绕）；`insert_reserved` 返回 `SlotKey` |
+| `EntityStore[T]` | `std.collections` | `@unique`（自动 `drop`） | 基于 `SlotMap` 的实体租约仓库，防重入与同实体成对修改（`LeaseErr`） |
+| `PriorityQueue[T]` | `std.collections` | `@unique`（自动 `drop`） | 最小堆（`create_max()` 最大堆）；同优先级按单调 `u64` 严格 FIFO（`pop` 至空重置序号）；`push_reserved` 失败归还 `CapacityRejected[PriorityItem[T]]` |
 | `ConcurrentMap[K, V]` | `std.collections` | 分片并发哈希映射 | 2 的幂分片；`compute` 乐观快照比较，同分片写冲突返回 `ComputeError.Conflict` |
 | `BitSet` | `std.collections` | 定长位集合 | 越界 `insert`/`remove`/`toggle` 报错且绝不静默扩张；尾部填充位保证清零 |
 
@@ -142,5 +133,5 @@ fs = ["config", "data"]
 ### 6.2 作用域内存与结构化并发边界
 
 - **`ArenaMgr` / `BudgetArenaMgr` / `QuotaArenaMgr`**：必须设置有限字节预算（传入 `i64.MAX` 触发 `W1210`）；循环内临时分配必须将 `ArenaMgr` 下沉至单次迭代内（否则触发 `W1211`）。
-- **`TaskMgr` / `TaskScope`**：所有并发子任务必须归属于 `TaskScope`，退出作用域时自动取消并等待回收（`defer scope.destroy()`）；支持 `try_spawn_permit` 两阶段预留防止过载时丢失 `@unique` 资源；纯 CPU 任务通过 `mgr.offload_cpu(@no_suspend fn() -> T)` 卸载。
+- **`TaskMgr` / `TaskScope`**：所有并发子任务必须归属于 `TaskScope`，退出作用域时（含异常路径）由自动 `drop` 触发取消并等待全部子任务回收；支持 `try_spawn_permit` 两阶段预留防止过载时丢失 `@unique` 资源；纯 CPU 任务通过 `mgr.offload_cpu(@no_suspend fn() -> T)` 卸载。
 - **`std.contracts` 形式化规约注解**：标准库在检查阶段提取 `@requires`、`@ensures`、`@loop_invariant`、`@decreases`、`@model_invariant`、`@proves`、`@assumes`、`@observes`、`@complexity`、`@trusted` 验证义务（应用源码禁止直接 `import std.contracts`，否则报 `E0925`）。

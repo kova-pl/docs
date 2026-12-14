@@ -90,8 +90,7 @@ package example.effect_reject
 import std.collections.{Vec}
 
 fn alloc_scratch(n: usize) -> usize {
-    let mut v = Vec[u8].with_capacity(n)
-    defer v.destroy()
+    let v = Vec[u8].with_capacity(n)
     return v.len()
 }
 

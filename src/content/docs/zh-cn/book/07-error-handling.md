@@ -34,7 +34,7 @@ Kova 没有 `throw`/`try-catch` 异常栈展开。在 v0.5.0 中，**每一个�
 
 ## 基本用法：传播、回退与错误联合
 
-Kova v0.5.0 提供了一组正交的后缀与组合运算符，让显式错误处理保持扁平控制流（注意：早期版本的前缀 `try expr` 已废弃，触发 `W0114`；旧错误联合 `T ! E` 已移除，触发 `E0121`）：
+Kova 提供了一组正交的后缀与组合运算符，让显式错误处理保持扁平控制流（采用后缀 `?` 传播错误，不使用前缀 `try` 或 `T ! E` 语法）：
 
 | 语法 | 作用对象 | 语义说明 |
 | --- | --- | --- |
@@ -164,7 +164,7 @@ kova explain E0711
 标准库 `std.err` 为冷路径诊断提供了 `@unique` 动态错误链 `AnyError`：
 
 1. **热路径零膨胀**：`AnyError` 在内存中只是一个单字不透明句柄，正常 `Ok` 分支不会因为携带堆栈/上下文字段而膨胀结构体尺寸。
-2. **线性所有权（`@unique`）**：`.context(...)`、`.context_coded(...)`、`.with_field(...)` 均接收 `move self` 并返回包装后的新 `AnyError`。若在顶层用 `catch err` 接住且不再向上返回，**必须调用 `err.destroy()` 释放**（下一章我们将用 `defer` 让它在所有退出分支自动生效）。
+2. **线性所有权（`@unique`）**：`.context(...)`、`.context_coded(...)`、`.with_field(...)` 均接收 `move self` 并返回包装后的新 `AnyError`。当 `err` 在顶层 `catch err { ... }` 分支结束作用域时，编译器会自动调用其 `drop` 释放底层错误链，无需手工清理。
 3. **OOM 安全与脱敏**：
    - `AnyError.out_of_memory()` 标注 `@no_alloc`，返回静态哨兵，内存耗尽时不会二次崩溃；
    - `.with_sensitive_field(key, secret)` **绝不将明文敏感值写入运行时存储**，防止口令或令牌泄露进 JSON 日志。
@@ -194,7 +194,6 @@ fn load_port_for_cli(raw: String, secret_token: String) -> Result[u16, AnyError]
 fn main() {
     let port = load_port_for_cli("70000", "sk-live-999") catch err {
         println(err.format_chain())
-        err.destroy()
         return
     }
     println(f"listening on :{port}")

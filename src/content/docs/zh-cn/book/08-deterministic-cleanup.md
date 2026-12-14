@@ -1,45 +1,40 @@
 ---
-title: "第 8 章：确定性清理：defer、errdefer 与 destroy"
-description: "基于第 7 章的 ? 错误返回路径，掌握 Kova 显式确定性清理三件套：defer 块级 LIFO、errdefer 构造期回滚，以及 destroy(move self) 规范析构协议。"
+title: "第 8 章：确定性清理：drop、defer 与 errdefer"
+description: "基于第 7 章的 ? 错误返回路径，掌握 Kova 的确定性清理体系：@unique 类型的作用域自动 drop、defer 块级临时动作与裸句柄清理，以及 errdefer 错误路径回滚。"
 ---
 
-上一章让每一次可能失败的调用都通过 `?` 提前退出，但函数一旦持有 `@unique` 资源（堆容器、文件句柄或 `AnyError`），多出口函数就必须保证每条分支都能正确释放。完全隐藏的隐式析构（RAII/Drop）会掩盖退出时的锁释放顺序与清理开销，而 Kova 选择把清理动作显式写在获取点旁。
+上一章让每一次可能失败的调用都通过 `?` 提前退出，但函数一旦持有堆容器、文件句柄或事务状态，多出口函数就必须保证每一条返回与错误分支都能正确收尾，同时不引入垃圾回收器的非确定性停顿。
 
-本章介绍 Kova 确定性清理的三件工具：`defer`、`errdefer` 与 `destroy(move self)`，让资源获取与释放在源码中成对出现，并由编译器静态守卫每一条退出路径。
+Kova 提供三件互补的确定性清理工具：**`@unique` 类型的作用域自动 `drop`**、**`defer`** 与 **`errdefer`**。
 
-## 为什么需要显式清理
+## 为什么需要确定性清理
 
-把第 7 章的 `?` 与第 4 章的 `@unique` 容器放在同一个函数里，最常见的事故立刻浮现：
+把释放语句手工写在函数末尾，在遇到 `?` 和条件早退时非常脆弱：
 
 ```kova
 import std.collections.{Vec, CollectionErrorKind}
 
-fn build_bad(limit: usize, fail_step: bool) -> Result[usize, CollectionErrorKind] {
+fn build_manual(limit: usize, fail_step: bool) -> Result[usize, CollectionErrorKind] {
     let mut buf = Vec[u8].try_with_capacity(limit)?
     if fail_step {
-        return Err(CollectionErrorKind.InvalidHandle) // 泄漏！buf 没有被释放
+        return Err(CollectionErrorKind.InvalidHandle) // 若依赖手工清理，这里极易漏掉
     }
-    buf.try_reserve(64)? // 一旦这里 `?` 提前返回，buf 同样泄漏！
-    let n = buf.len()
-    buf.destroy()
-    return Ok(n)
+    buf.try_reserve(64)? // 任意一个 ? 都会绕过函数末尾的清理代码
+    return Ok(builtin.to[usize](buf.len()))
 }
 ```
 
-把 `buf.destroy()` 放在函数末尾不仅冗长，而且**极其脆弱**：只要后来者在中间多加一个 `if ... return` 或一个 `?`，就凭空制造了一条泄漏路径。
+Kova 从两个层面根治这一问题：
+1. **对 `@unique` 资源**：只要变量所有权未被 `move` 走，无论从正常 `return` 还是从 `?` 提前返回，编译器都会在离开作用域时按**后进先出（LIFO）**自动调用 `drop`——像 `Vec`、`AnyError`、`File` 这类标准库 `@unique` 类型无需手写 `defer` 清理样板。
+2. **对临时动作、裸系统句柄与多步事务状态**：使用 `defer`（任意路径退出必执行）和 `errdefer`（仅在错误路径回滚）。
 
-Kova 的解法不是在花括号 `}` 处偷偷插代码，而是把清理动作**显式挂在资源获取行的紧下方**，由编译器在所有控制流出口按确定顺序展开：
-- **`defer`**：无论正常返回还是出错退出，离开当前作用域前必定执行。
-- **`errdefer`**：仅当当前作用域通过错误路径提前退出时执行（专为构造函数与多阶段初始化设计）。
-- **`destroy(move self)`**：消费所有权的唯一规范析构协议。
+## 自动 `drop`：@unique 资源的默认生命周期
 
----
+当一个类型标注 `@unique` 时，它可以定义 `drop` 方法释放自己持有的底层资源；若结构体只由其他 `@unique` 字段组合而成，编译器也会在离开作用域时逐字段自动执行 `drop`。
 
-## 基本用法：`defer` 与 `errdefer` 协同
-
-下面的可测试示例展示了两类典型场景：
-1. `ScopedResource` 内部组合两个 `@unique` 容器，通过 `errdefer` 保证“半途失败全回滚，全部成功完整交出所有权”；
-2. 消费方使用 `defer` 保证“无论中途 `?` 是否出错，已获取资源都在离开作用域前按 LIFO 释放”。
+下面的示例展示了两种常见形态：
+- `IndexBundle` 组合两个 `@unique` 容器 `Vec[i64]`：构造过程中若在校验处提前返回 `Err`，尚未移走的 `keys` 与 `offsets` 会按 LIFO 自动 `drop`；构造成功后，所有权通过 `move` 打包移出，离开调用方作用域时再自动清理；
+- `RawAuditFd` 封装一个底层操作系统句柄，通过自定义 `fn drop(mut self) -> void` 确保离开作用域时确定关闭。
 
 ```kova
 package demo.cleanup
@@ -55,19 +50,17 @@ pub struct IndexBundle {
 impl IndexBundle {
     pub fn build(count: usize, reject_negative: i64) -> Result[IndexBundle, CollectionErrorKind] {
         let mut keys = Vec[i64].try_with_capacity(count)?
-        errdefer keys.destroy() // 仅当后续返回 Err 时销毁 keys
-
         let mut offsets = Vec[i64].try_with_capacity(count)?
-        errdefer offsets.destroy() // 若下面校验失败，按 LIFO 先销毁 offsets，再销毁 keys
 
         if reject_negative < 0 {
+            // keys 与 offsets 均尚未被 move：编译器自动按 LIFO 先 drop offsets，再 drop keys
             return Err(CollectionErrorKind.IndexOutOfRange)
         }
 
         keys.try_push(101) catch r { return Err(r.kind) }
         offsets.try_push(0) catch r { return Err(r.kind) }
 
-        // 成功路径：两条 errdefer 均不执行，所有权通过 move 安全移交给调用方
+        // 成功路径：所有权通过 move 移交给调用方，当前作用域不再触发两者的 drop
         return Ok(IndexBundle {
             keys: move keys,
             offsets: move offsets,
@@ -77,26 +70,34 @@ impl IndexBundle {
     pub fn len(self) -> i64 {
         return self.keys.len()
     }
+}
 
-    // 规范析构器：接收 move self，彻底消费并释放内部全部 @unique 字段
-    pub fn destroy(move self) -> void {
-        self.offsets.destroy()
-        self.keys.destroy()
+@unique
+struct RawAuditFd {
+    fd: i32,
+}
+
+impl RawAuditFd {
+    fn drop(mut self) -> void {
+        if self.fd >= 0 {
+            self.fd = -1
+        }
     }
 }
 
 fn inspect_bundle(flag: i64) -> Result[i64, CollectionErrorKind] {
     let bundle = IndexBundle.build(8, flag)?
-    defer bundle.destroy() // 紧跟获取之后登记，正常返回与失败路径均触发
+    let _guard = RawAuditFd { fd: 3 }
 
     if flag == 0 {
         return Ok(0)
     }
     return Ok(bundle.len())
+    // 函数退出时自动按 LIFO 顺序依次 drop _guard 与 bundle
 }
 
-@test("errdefer rolls back on failure and defer cleans up on success")
-fn test_defer_and_errdefer() -> void {
+@test("auto drop cleans up @unique values on both Ok and Err paths")
+fn test_auto_drop() -> void {
     let bad = inspect_bundle(-1)
     assert_eq(bad.is_err(), true)
 
@@ -105,105 +106,113 @@ fn test_defer_and_errdefer() -> void {
 }
 ```
 
----
+## `defer` 与 `errdefer`：临时动作、裸句柄与事务回滚
 
-## 编译器会拦截什么：未消费的 `@unique` 资源（`E0709`）
+既然 `@unique` 资源会自动 `drop`，`defer` 和 `errdefer` 在 Kova 中各自承担什么职责？
 
-前面那段反面示例 `build_bad` 在 Kova 里根本**编不过**。如果一个 `@unique` 变量在某条提前退出路径（如 `return Err(...)` 或 `?`）上既没有被 `move` 转移，也没有被 `defer` / `errdefer` / `destroy` 消费，编译器会立刻报 **`E0709`**：
+### `defer`：未封装为 `@unique` 的句柄与块级临时收尾
 
-```text
-error[E0709]: unconsumed `@unique` resource `buf` at scope exit
- --> src/main.kova:5:9
-  |
-5 |         return Err(CollectionErrorKind.InvalidHandle)
-  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `buf` (`Vec[u8]`) is still live on this exit path
-```
-
-运行诊断解释：
-
-```bash
-kova explain E0709
-```
-
-反过来，如果你既写了 `defer buf.destroy()`，又在正常返回前手写了一次 `buf.destroy()`，编译器会报 **`E0208`（使用已移动绑定 `Moved-From`）**——因为 `buf` 的所有权已经被消费，退出作用域时的 `defer` 不能再次读取已失效的 `buf`。
-
-**修复法则**：获取资源后**下一行立刻写 `defer` 或 `errdefer`**，中间不夹任何 `?` 或可早退语句（否则会触发 Lint `W1003` `defer_after_fallible_step`）。
-
----
-
-## 工作原理与边界
-
-### `defer` 的四条刚性规则
-
-1. **严格后进先出（LIFO）**：同作用域内先登记 `defer a.destroy()`、后登记 `defer b.destroy()`，退出时一定先执行 `b.destroy()` 再执行 `a.destroy()`。如果 `b` 依赖 `a`（例如缓冲区视图或容器绑定了底层的内存管理器），后建先拆天然保证不会出现悬垂引用。
-2. **作用域是当前 `{ ... }` 词法块，而非整个函数**：在 `for` / `while` 循环体或 `if { ... }` 内写的 `defer`，会在**每一次迭代或内层块结束时立刻执行**。处理一批文件时，这保证句柄随用随关，不会囤积到函数结束才统一释放导致文件描述符耗尽：
-   ```kova
-   for rel in paths {
-       let f = fs.open_file(rel, OpenOptions.read_only())?
-       defer f.destroy() // 每次循环结束立即关闭当前文件
-       scan_file(f)?
-   }
-   ```
-3. **只执行执行流已经到达的 `defer`**：如果函数在某条 `defer` 语句之前就已经 `return` 或 `?` 退出，未到达的 `defer` 不会运行。
-4. **`defer` 块内禁止控制流跳转与遗留未处理错误**：`defer` 块负责收尾，内部不应 `return` 劫持外层返回值，且任何返回 `Result` 的清理动作应在内部处理完毕。
-
-### `errdefer` 与成功路径转移
-
-```text
-let a = acquire_a()?
-errdefer a.destroy()      ──┐
-                            ├──▶ 若 b 失败或后面 `?` 返回 Err：按 LIFO 执行 b/a 的 errdefer
-let b = acquire_b()?        │
-errdefer b.destroy()      ──┘
-return Ok(Pair { a: move a, b: move b })  ──▶ 全部成功：跳过所有 errdefer，所有权完整移交
-```
-
-只要资源在构造成功后需要 `move` 返回给调用方，就必须用 **`errdefer`** 而非 `defer`。若需要显式区分错误值，也可绑定错误：`errdefer |err| { log_err(err); a.destroy() }` 或在多步前配合 `catch` 转换。
-
-### 为什么规范析构签名必须是 `destroy(move self)`？
-
-自定义 `@unique` 资源类型时，规范方法签名统一写作：
+当你在调用未封装为 `@unique` 类型的裸 FFI/OS 句柄、作用域管理器（如 `ArenaMgr`、`OsFs`），或者需要在离开当前 `{ ... }` 块前恢复状态、记录收尾指标时，使用 `defer`：
 
 ```kova
-pub fn destroy(move self) -> void
+import std.fs.{OsFs}
+import std.fs.capability.{FsErr}
+
+fn check_staging_files(fs: OsFs, paths: []String) -> Result[i64, FsErr] {
+    let mut checked: i64 = 0
+    for rel in paths {
+        // 假设底层通过临时开关或非 @unique 资源打开辅助状态
+        let flag = acquire_raw_trace(rel)
+        defer release_raw_trace(flag) // 每次循环迭代结束立即执行，不囤积到函数末尾
+
+        if fs.exists(rel) {
+            checked += 1
+        }
+    }
+    return Ok(checked)
+}
 ```
 
-- **`move self` 是一道单向门**：调用 `x.destroy()` 后，编译器把 `x` 标记为已移动（Moved-From），任何后续访问都会触发 `E0208`，从根本上杜绝 Double Free 与 Use-After-Free。
-- **内部拆解**：在 `destroy(move self)` 方法体内，可以逐个调用内部 `@unique` 字段的 `.destroy()`（如 `IndexBundle`），或者通过模式解构 `let RawHandle { fd } = move self` 取出底层原始句柄并释放。
+### `errdefer`：多步骤初始化的错误路径状态回滚
 
-### `destroy(move self)` 与 `close(move self) -> Result[void, E]`
-
-不是所有清理都是“绝不失败”的。向磁盘写数据或刷出 `BufWriter` 缓冲时，`close` / `flush` 本身可能返回 I/O 错误：
-
-- **`destroy(move self) -> void`**：兜底释放（尽力而为、忽略刷新错误），专为放在 `defer` 中使用而设计。
-- **`close(move self) -> Result[void, E]` / `finish(move self) -> Result[void, E]`**：显式提交并检验关闭错误（例如 `std.fs.File.close(move self)`、`std.io.BufWriter.finish(move self)`）。
-
-正确写法是：**先用 `errdefer` 或兜底清理保护异常路径，在正常路径末尾显式调用 `close()?`**：
+如果某一步操作已经产生了**外部副作用**（例如在磁盘上创建了临时占位文件、向注册表登记了外部句柄），而后面的 `?` 步骤失败了，纯内存的自动 `drop` 无法撤销磁盘或外部状态。此时用 **`errdefer`** 专门守卫错误出口：
 
 ```kova
-import std.fs.{File, OsFs}
-import std.fs.capability.{FsErr, OpenOptions}
+import std.fs.{OsFs}
+import std.fs.capability.{FsErr}
 
-fn write_audit_header(fs: OsFs, path: String) -> Result[void, FsErr] {
-    let f = fs.open_file(path, OpenOptions.write_only())?
-    errdefer (move f).destroy() // 若中间写操作 `?` 失败，自动兜底关闭句柄
+fn publish_manifest(fs: OsFs, tmp_path: String, final_path: String, content: String) -> Result[void, FsErr] {
+    fs.write_atomic(tmp_path, content)?
+    // 若后续校验或提交步骤返回 Err / ?，自动删掉半成品临时文件；若全部成功则跳过
+    errdefer {
+        let _ = fs.remove(tmp_path)
+    }
 
-    // ... 写入逻辑（若失败则触发 errdefer 并保留原始写入错误）...
-
-    // 正常路径显式调用 close()?，确保不吞掉刷盘/关闭错误
-    (move f).close()?
+    verify_manifest_bytes(fs, tmp_path)?
+    fs.copy(tmp_path, final_path, 64 * 1024)?
+    let _ = fs.remove(tmp_path)
     return Ok(void)
 }
 ```
 
----
+### 可失败关闭：`close(move self)` 与自动 `drop` 的配合
+
+部分资源在关闭时需要向磁盘刷盘并返回错误（例如 `std.fs.File.close(move self) -> Result[void, FsErr]`、`std.io.BufWriter.finish(move self) -> Result[void, IoErr]`），而自动 `drop` 不能向调用方返回 `Result`。
+
+正确惯用法是：**在正常路径末尾显式调用 `(move f).close()?`**。因为所有权已经通过 `move f` 移交给 `close`，编译器会静态确认 `f` 已被消费，不再重复触发 `drop`；而如果在 `close` 之前的某个 `?` 提前失败退出，`f` 尚未被移动，自动 `drop` 依然会兜底关闭句柄。
+
+## 编译器会拦截什么：消费后误用（`E0208`）
+
+一旦显式通过 `move` 消费了一个 `@unique` 资源（例如调用 `(move f).close()?` 或将 `bundle` 返回），该变量绑定在当前作用域内立即失效。如果在同一作用域后续语句或 `defer` 块中继续引用它：
+
+```kova
+import std.fs.{OsFs}
+import std.fs.capability.{FsErr, OpenOptions}
+
+fn broken_close(fs: OsFs, path: String) -> Result[void, FsErr] {
+    let f = fs.open_file(path, OpenOptions.write_only())?
+    (move f).close()?
+    let _ = f.fsync() // 错误！f 的所有权已在上面被 close(move self) 消费
+    return Ok(void)
+}
+```
+
+`kova check` 立即报错 **`E0208`**：
+
+```text
+error[E0208]: use of moved-from binding `f`
+ --> src/main.kova:7:13
+  |
+6 |     (move f).close()?
+  |     -------- value moved here
+7 |     let _ = f.fsync()
+  |             ^ value borrowed/used after move
+```
+
+执行 `kova explain E0208` 可确认原因：所有需要依赖 `f` 的操作（如 `f.fsync()`）都必须在 `(move f).close()?` 之前完成。
+
+## 工作原理与边界
+
+### `drop`、`defer` 与 `errdefer` 的执行语义对比
+
+| 机制 | 触发条件 | 执行时机与顺序 | 典型职责 |
+| --- | --- | --- | --- |
+| **自动 `drop`** | `@unique` 变量在作用域结束时仍未 `move` 移出 | 正常退出与 `?` 错误退出均触发；按声明逆序（LIFO） | 释放堆容器、`AnyError`、`File` 等线性资源内存与句柄 |
+| **`defer`** | 控制流已执行过该 `defer` 语句 | 离开当前 `{ ... }` 块时必定执行（LIFO）；含循环单次迭代 | 清理非 `@unique` 句柄（`ArenaMgr`、`OsFs`、C 句柄）与恢复临时状态 |
+| **`errdefer`** | 控制流已执行过该 `errdefer`，且以 `Err` / `?` 退出 | 仅错误路径按 LIFO 执行；正常 `Ok` 返回完全跳过 | 撤销外部副作用、删除临时文件、回滚多阶段事务状态 |
+
+### 三条刚性边界
+
+1. **块级作用域而非函数级**：写在 `for`、`while` 或内层 `{ ... }` 中的自动 `drop` 与 `defer`，会在**每次迭代或内层块退出时立刻执行**。
+2. **只执行执行流已经到达的 `defer` / `errdefer`**：在到达 `defer` 之前就已经 `return` 或 `?` 退出，该 `defer` 不会运行；在获取非 `@unique` 句柄和登记 `defer` 之间夹入可能失败的 `?` 会触发 Lint `W1003`（`defer_after_fallible_step`）。
+3. **同作用域混合展开顺序**：同一词法块内，已登记的 `defer`/`errdefer` 与未移动的 `@unique` 局部变量严格遵循声明逆序（LIFO）交叉清理。例如先 `let arena = ArenaMgr.new(...); defer arena.destroy()`、再声明依赖它的 `@unique` 容器 `Vec.with_capacity_in(..., arena)`，退出时一定先自动 `drop` 容器，再执行 `arena.destroy()`。
 
 ## 实践建议
 
 | 场景 | Do（推荐做法） | Avoid（反模式） |
 | --- | --- | --- |
-| **申请与登记时机** | 获取 `@unique` 资源后紧接下一行写 `defer` / `errdefer` | 中间夹杂可能失败的 `?` 调用后再补 `defer`（触发 `W1003` 泄漏窗口） |
-| **构造函数 / 工厂方法** | 中间资源用 `errdefer`，最后 `return Ok(Self { ... })` | 先全用 `defer`，成功后再想办法取消（做不到且违背线性语义） |
-| **有状态刷盘的资源** | 错误路径用 `errdefer x.destroy()`，成功路径末显式 `(move x).close()?` | 只用 `defer x.destroy()` 导致磁盘满时的刷盘失败被静默忽略 |
-| **循环内打开大量句柄** | 在循环体内部开句柄并紧跟 `defer h.destroy()` | 在循环外建列表囤积句柄直到函数末尾才统一关闭 |
-| **自定义清理方法名** | 统一命名为 `pub fn destroy(move self) -> void` | 沿用 `.release()`、`.dispose()` 或传只读 `self`（无法静态防重复释放） |
+| **标准 `@unique` 容器与错误对象** | 依赖编译器离开作用域时自动 `drop` | 到处冗余手写 `defer vec.destroy()` 样板 |
+| **裸 FFI / 非 `@unique` 句柄** | 获取后紧接下一行写 `defer handle.destroy()` 或封装进带 `drop` 的 `@unique` 类型 | 中间夹杂可能失败的 `?` 后才登记 `defer`（`W1003`） |
+| **多步外部副作用初始化** | 外部副作用紧接 `errdefer` 回滚，内存 `@unique` 子件交给自动 `drop` | 成功路径用 `defer` 再想办法用布尔标志位手动取消 |
+| **需要检查刷盘/关闭错误** | 正常路径末尾显式 `(move x).close()?`，此前出错则交由自动 `drop` 兜底 | 依赖自动 `drop` 却指望它把磁盘满的 `flush` 错误向上传播 |
+| **循环内打开临时句柄** | 在循环体内部声明绑定或 `defer`，保证每次迭代即时清理 | 在循环外建列表囤积句柄直到函数末尾才释放 |

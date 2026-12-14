@@ -140,7 +140,7 @@ fn bad_use_after_close() -> i64 {
 | 无 `self` | 普通关联函数 | `Type.func(...)` | 构造器 `new()`、`open(...)` |
 | `self` | 只读访问（纯值按值/资源按 `ref`） | `let` 或 `let mut` 均可 | 查询字段、计算派生值 |
 | `mut self` | 独占可变借用（`ref mut`） | 必须是 `let mut`（否则 `E0203`） | 原地累加、修改内部状态 |
-| `move self` | 所有权转移（`move`） | 移出所有权（后续使用报 `E0208`） | `close()`、`destroy()`、状态机迁移 |
+| `move self` | 所有权转移（`move`） | 移出所有权（后续使用报 `E0208`） | `close()`、显式提前消费、状态机迁移 |
 
 ### 3. `type` 透明别名 vs 单字段新类型（Newtype）
 

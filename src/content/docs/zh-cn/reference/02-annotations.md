@@ -1,6 +1,6 @@
 ---
 title: "全部 18 个公开 @ 注解权威参考"
-description: "Kova v0.5.0 严格冻结的 18 个应用级公开注解完整规范：适用目标、参数 Schema、可重复性、编译期校验规则、冲突矩阵、内部保留注解与已退役历史注解。"
+description: "Kova v0.5.0 严格冻结的 18 个应用级公开注解完整规范：适用目标、参数 Schema、可重复性、编译期校验规则、冲突矩阵、内部保留注解与禁用注解说明。"
 sidebar:
   label: "02　公开 @ 注解参考"
   order: 2
@@ -31,7 +31,7 @@ Kova v0.5.0 将应用源码可使用的内置公开注解**严格冻结在恰好
 | 15 | `@pure` | `fn`、函数类型 `fn(...)` | 否 | 无参 | 声明函数或回调无可观测副作用 | `E0209`/`E0802` |
 | 16 | `@repr` | `struct`、`enum`、`field` | 否 | `.c`/`.packed`/`.transparent`/`.u8`..`/.i32`/`align: N` | 控制内存布局、枚举判别式宽度与对齐 | `E0815`/`E0816` |
 | 17 | `@test` | `fn` | 否 | 无参 / `("名称")` / `("名称", todo: "原因")` | 注册 `kova test` 测试函数 | `E0803`/`E0810` |
-| 18 | `@unique` | `struct`、`enum` | 否 | 无参 | 标记为线性仅移动（move-only）资源类型 | `E0709`/`E0713`/`E0714` |
+| 18 | `@unique` | `struct`、`enum` | 否 | 无参 | 标记为单所有权仅移动资源类型，离开作用域自动按 LIFO 顺序调用 `drop` | `E0208`/`E0713`/`E0714` |
 
 > **`kova fmt` 效应注解规范顺序**：同一函数上的四个静态效应注解由格式化器自动按 `@pure` → `@no_alloc` → `@no_suspend` → `@io` 排序。
 
@@ -111,7 +111,7 @@ Kova v0.5.0 将应用源码可使用的内置公开注解**严格冻结在恰好
 - **编译期规则**：
   - 禁止用于 `main`、方法（带 `self`/`mut self`/`move self`）、泛型函数、含 `mut` 或 `move` 形参的函数，以及签名含非 C ABI 类型的函数（违反报 `E0817`）。
   - 导出的 C 符号名必须为合法 C 标识符且不与标准关键字冲突；重复符号报 `E0818`。
-  - 旧版 `@export(symbol = "...")` / `@export(name = "...")` 已废止，必须使用位置字符串 `@export("...")`。
+  - 不接受 `symbol = "..."` / `name = "..."` 命名参数，必须使用位置字符串 `@export("...")`。
 
 ### 2.9 `@hot`
 - **语法**：`@hot`（无参数；传参报 `E0803`）
@@ -131,7 +131,7 @@ Kova v0.5.0 将应用源码可使用的内置公开注解**严格冻结在恰好
 | `transparent` | `struct` | 标志 | 新类型包装直接透传其唯一公开字段的 JSON 表示 |
 | `decoder: "fn_name"` | `struct`、`field` | `String` | 指定自定义反序列化方法名 |
 | `rename: "wire_name"` | `field`、`variant` | `String` | 覆盖 JSON 线格式键名或枚举变体标签 |
-| `aliases: ["a", "b"]` | `field`、`variant` | `[]String` | 反序列化时额外接受的历史别名列表 |
+| `aliases: ["a", "b"]` | `field`、`variant` | `[]String` | 反序列化时额外接受的兼容别名列表 |
 | `omit_none` | `field` | 标志 | `Option[T]` 为 `None` 时序列化省略该键 |
 | `skip_serializing` | `field` | 标志 | 序列化时跳过该字段 |
 | `skip_deserializing` | `field` | 标志 | 反序列化时跳过该字段（需默认值或 `Option`） |
@@ -177,9 +177,9 @@ Kova v0.5.0 将应用源码可使用的内置公开注解**严格冻结在恰好
 ### 2.18 `@unique`
 - **语法**：`@unique`（无参数）
 - **适用目标**：`struct`、`enum`（不可重复）
-- **编译期规则**：标记为线性仅移动资源类型：
-  - 禁止隐式按值拷贝；
-  - 作用域退出前未消费（未 `move`、未解构、未调用 `destroy(move self)`）报 `E0709`；
+- **编译期规则**：将类型标记为单所有权（Affine）仅移动资源类型（类似 Rust 的 move-only + `Drop`）：
+  - 禁止隐式按值拷贝；所有权转移需显式 `move`（移动后原绑定不可再读取，否则报 `E0208`）；
+  - 作用域退出时（包括正常返回与 `?` 提前返回），编译器对未被 `move` 消费的活跃 `@unique` 值**按 LIFO 顺序自动调用 `drop`**；
   - 只能从自有绑定或可变可写自有位置移出（`E0713`）；
   - 禁止放入共享引用位置（`E0714`）。
 
@@ -202,7 +202,7 @@ Kova v0.5.0 将应用源码可使用的内置公开注解**严格冻结在恰好
 
 ---
 
-## 4. 内部保留注解与已退役历史注解
+## 4. 内部保留注解与禁用注解说明
 
 ### 4.1 官方分发包内部保留注解（应用源码禁止使用）
 
@@ -211,13 +211,13 @@ Kova v0.5.0 将应用源码可使用的内置公开注解**严格冻结在恰好
 - **包边界与运行时标记**：`@experimental`（`E0920`）、`@internal`、`@doc(hidden)`、`@sync_lock_guard`、`@thread_local`（`E0928`）、`@no_sanitize`（`E0922`）、`@domain_entry`、`@effects_of`、`@composition_root`、`@cache_invariant`、`@inline(always)`、`@sensitive`。
 - **形式化规约注解（`std.contracts`）**：`@requires`、`@ensures`、`@loop_invariant`、`@decreases`、`@model_invariant`、`@proves`、`@assumes`、`@observes`、`@complexity`、`@trusted`。
 
-### 4.2 已退役历史注解映射表
+### 4.2 禁用与编译器拒绝的注解映射表
 
-| 旧注解 | 触发诊断码 | v0.5.0 规范替代方案 |
+| 禁用注解 | 触发诊断码 | v0.5.0 规范替代方案 |
 | --- | --- | --- |
 | `@value` | `E0700` | 直接删除（结构体与枚举默认即为纯值） |
 | `@context_value` | `E0702` | 将能力句柄作为显式函数参数传递 |
 | `@may_suspend` | `E0725` | 直接删除（普通函数默认可挂起，反面使用 `@no_suspend`） |
 | `@todo` | `E0801` | 生产代码使用 `std.todo("...")`；测试函数使用 `@test("...", todo: "...")` |
 | `@any_bit_pattern` | `E0946` | `@repr(.c)` 配合 `@derive(BitwiseCopy, AnyBitPattern, NoPadding)` |
-| `@unroll` / `@simd` / `@prefetch` / `@multiversion` | `E0800` | 已在当前编译器内核暂停 |
+| `@unroll` / `@simd` / `@prefetch` / `@multiversion` | `E0800` | 未在当前编译器内核开放 |
