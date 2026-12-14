@@ -400,7 +400,7 @@ kova build src/engine.kova --timings-chrome build_trace.json
 
 ## 并发超时测试与验收
 
-在同一个包或测试文件中加入 `@test` 用例，覆盖**正常完成**与**`Deadline` 超时取消**两条路径：
+在同一个包或测试文件中加入 `@test` 用例，覆盖**正常完成**与 **`Deadline` 超时取消** 两条路径：
 
 ```kova
 @test("engine completes all jobs and classifies pure core accurately")

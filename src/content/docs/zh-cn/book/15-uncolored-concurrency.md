@@ -6,7 +6,7 @@ sidebar:
   order: 15
 ---
 
-Kova 采用**无染色结构化并发（Uncolored Structured Concurrency）**模型：语言里刻意不存在 `async`、`await`、`yield` 关键字，所有普通函数默认都能在通道或 I/O 上协作式挂起；与此同时，每一个并发子任务都必须归属于词法受限的 `TaskScope`，在作用域退出或取消前强制排干（drain）所有后台分支，杜绝无人监管的孤儿任务与超时漂移。
+Kova 采用 **无染色结构化并发（Uncolored Structured Concurrency）** 模型：语言里刻意不存在 `async`、`await`、`yield` 关键字，所有普通函数默认都能在通道或 I/O 上协作式挂起；与此同时，每一个并发子任务都必须归属于词法受限的 `TaskScope`，在作用域退出或取消前强制排干（drain）所有后台分支，杜绝无人监管的孤儿任务与超时漂移。
 
 ## 问题背景：函数染色、孤儿任务与超时漂移
 

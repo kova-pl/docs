@@ -150,7 +150,7 @@ kova explain E0804
 | `target_family` | `String` | `"native"`、`"wasm"` |
 | `pointer_width` | 整数 | `32`、`64` |
 
-同一声明上叠加多个 `@cfg` 取逻辑**与（AND）**关系。配合 `kova check --all-targets`，可以在单机一次检查多个目标平台的静态合法性。
+同一声明上叠加多个 `@cfg` 取逻辑 **与（AND）** 关系。配合 `kova check --all-targets`，可以在单机一次检查多个目标平台的静态合法性。
 
 ---
 

@@ -25,7 +25,7 @@ fn build_manual(limit: usize, fail_step: bool) -> Result[usize, CollectionErrorK
 ```
 
 Kova 从两个层面根治这一问题：
-1. **对 `@unique` 资源**：只要变量所有权未被 `move` 走，无论从正常 `return` 还是从 `?` 提前返回，编译器都会在离开作用域时按**后进先出（LIFO）**自动调用 `drop`——像 `Vec`、`AnyError`、`File` 这类标准库 `@unique` 类型无需手写 `defer` 清理样板。
+1. **对 `@unique` 资源**：只要变量所有权未被 `move` 走，无论从正常 `return` 还是从 `?` 提前返回，编译器都会在离开作用域时按 **后进先出（LIFO）** 自动调用 `drop`——像 `Vec`、`AnyError`、`File` 这类标准库 `@unique` 类型无需手写 `defer` 清理样板。
 2. **对临时动作、裸系统句柄与多步事务状态**：使用 `defer`（任意路径退出必执行）和 `errdefer`（仅在错误路径回滚）。
 
 ## 自动 `drop`：@unique 资源的默认生命周期
