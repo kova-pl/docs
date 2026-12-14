@@ -3,14 +3,11 @@ title: "第 8 章：确定性清理：defer、errdefer 与 destroy"
 description: "基于第 7 章的 ? 错误返回路径，掌握 Kova 显式确定性清理三件套：defer 块级 LIFO、errdefer 构造期回滚，以及 destroy(move self) 规范析构协议。"
 ---
 
-> **契约导言**
-> - **工程矛盾**：上一章让每一次可能失败的调用都通过 `?` 提前返回，但一旦函数持有 `@unique` 资源（堆容器、文件句柄、`AnyError`），多出口函数如果靠手工在每个 `return` 前补写释放，只要新增一个 `?` 就会泄漏；而完全隐藏的隐式析构（RAII/Drop）又会掩盖函数退出时的锁释放顺序与昂贵清理成本。
-> - **前置依赖**：第 4 章 `@unique` 与 `move`、第 5 章 `impl` 方法接收者、第 7 章 `Result` 与 `?` 传播。
-> - **本章不变量**：`defer` 按词法块逆序（LIFO）在所有退出路径执行；`errdefer` 仅在通过错误路径退出时执行；线性资源以 `destroy(move self)` 终结所有权（`E0709` 兜底检查未消费资源）。
+上一章让每一次可能失败的调用都通过 `?` 提前退出，但函数一旦持有 `@unique` 资源（堆容器、文件句柄或 `AnyError`），多出口函数就必须保证每条分支都能正确释放。完全隐藏的隐式析构（RAII/Drop）会掩盖退出时的锁释放顺序与清理开销，而 Kova 选择把清理动作显式写在获取点旁。
 
----
+本章介绍 Kova 确定性清理的三件工具：`defer`、`errdefer` 与 `destroy(move self)`，让资源获取与释放在源码中成对出现，并由编译器静态守卫每一条退出路径。
 
-## 1. 痛点现场：多一个 `?` 就泄漏一条资源
+## 为什么需要显式清理
 
 把第 7 章的 `?` 与第 4 章的 `@unique` 容器放在同一个函数里，最常见的事故立刻浮现：
 
@@ -38,7 +35,7 @@ Kova 的解法不是在花括号 `}` 处偷偷插代码，而是把清理动作*
 
 ---
 
-## 2. 最小可运行真相：`defer` 与 `errdefer` 协同
+## 基本用法：`defer` 与 `errdefer` 协同
 
 下面的可测试示例展示了两类典型场景：
 1. `ScopedResource` 内部组合两个 `@unique` 容器，通过 `errdefer` 保证“半途失败全回滚，全部成功完整交出所有权”；
@@ -110,7 +107,7 @@ fn test_defer_and_errdefer() -> void {
 
 ---
 
-## 3. 故意触发一次编译器拒绝：`E0709`
+## 编译器会拦截什么：未消费的 `@unique` 资源（`E0709`）
 
 前面那段反面示例 `build_bad` 在 Kova 里根本**编不过**。如果一个 `@unique` 变量在某条提前退出路径（如 `return Err(...)` 或 `?`）上既没有被 `move` 转移，也没有被 `defer` / `errdefer` / `destroy` 消费，编译器会立刻报 **`E0709`**：
 
@@ -134,9 +131,9 @@ kova explain E0709
 
 ---
 
-## 4. 心智模型与机制边界
+## 工作原理与边界
 
-### 4.1 `defer` 的四条刚性规则
+### `defer` 的四条刚性规则
 
 1. **严格后进先出（LIFO）**：同作用域内先登记 `defer a.destroy()`、后登记 `defer b.destroy()`，退出时一定先执行 `b.destroy()` 再执行 `a.destroy()`。如果 `b` 依赖 `a`（例如缓冲区视图或容器绑定了底层的内存管理器），后建先拆天然保证不会出现悬垂引用。
 2. **作用域是当前 `{ ... }` 词法块，而非整个函数**：在 `for` / `while` 循环体或 `if { ... }` 内写的 `defer`，会在**每一次迭代或内层块结束时立刻执行**。处理一批文件时，这保证句柄随用随关，不会囤积到函数结束才统一释放导致文件描述符耗尽：
@@ -150,7 +147,7 @@ kova explain E0709
 3. **只执行执行流已经到达的 `defer`**：如果函数在某条 `defer` 语句之前就已经 `return` 或 `?` 退出，未到达的 `defer` 不会运行。
 4. **`defer` 块内禁止控制流跳转与遗留未处理错误**：`defer` 块负责收尾，内部不应 `return` 劫持外层返回值，且任何返回 `Result` 的清理动作应在内部处理完毕。
 
-### 4.2 `errdefer` 与成功路径转移
+### `errdefer` 与成功路径转移
 
 ```text
 let a = acquire_a()?
@@ -163,7 +160,7 @@ return Ok(Pair { a: move a, b: move b })  ──▶ 全部成功：跳过所有 
 
 只要资源在构造成功后需要 `move` 返回给调用方，就必须用 **`errdefer`** 而非 `defer`。若需要显式区分错误值，也可绑定错误：`errdefer |err| { log_err(err); a.destroy() }` 或在多步前配合 `catch` 转换。
 
-### 4.3 为什么规范析构签名必须是 `destroy(move self)`？
+### 为什么规范析构签名必须是 `destroy(move self)`？
 
 自定义 `@unique` 资源类型时，规范方法签名统一写作：
 
@@ -174,7 +171,7 @@ pub fn destroy(move self) -> void
 - **`move self` 是一道单向门**：调用 `x.destroy()` 后，编译器把 `x` 标记为已移动（Moved-From），任何后续访问都会触发 `E0208`，从根本上杜绝 Double Free 与 Use-After-Free。
 - **内部拆解**：在 `destroy(move self)` 方法体内，可以逐个调用内部 `@unique` 字段的 `.destroy()`（如 `IndexBundle`），或者通过模式解构 `let RawHandle { fd } = move self` 取出底层原始句柄并释放。
 
-### 4.4 `destroy(move self)` vs `close(move self) -> Result[void, E]`
+### `destroy(move self)` 与 `close(move self) -> Result[void, E]`
 
 不是所有清理都是“绝不失败”的。向磁盘写数据或刷出 `BufWriter` 缓冲时，`close` / `flush` 本身可能返回 I/O 错误：
 
@@ -201,7 +198,7 @@ fn write_audit_header(fs: OsFs, path: String) -> Result[void, FsErr] {
 
 ---
 
-## 5. 权衡与惯用写法（Do / Avoid）
+## 实践建议
 
 | 场景 | Do（推荐做法） | Avoid（反模式） |
 | --- | --- | --- |
@@ -210,17 +207,3 @@ fn write_audit_header(fs: OsFs, path: String) -> Result[void, FsErr] {
 | **有状态刷盘的资源** | 错误路径用 `errdefer x.destroy()`，成功路径末显式 `(move x).close()?` | 只用 `defer x.destroy()` 导致磁盘满时的刷盘失败被静默忽略 |
 | **循环内打开大量句柄** | 在循环体内部开句柄并紧跟 `defer h.destroy()` | 在循环外建列表囤积句柄直到函数末尾才统一关闭 |
 | **自定义清理方法名** | 统一命名为 `pub fn destroy(move self) -> void` | 沿用 `.release()`、`.dispose()` 或传只读 `self`（无法静态防重复释放） |
-
----
-
-## 6. 小结与微验证题
-
-### 核心小结
-1. `defer` 绑定到当前 `{ ... }` 词法块，按 **LIFO** 顺序在正常返回与 `?` 错误退出时必定执行。
-2. `errdefer` 仅在作用域通过错误路径退出时触发，是编写多阶段无泄漏构造函数的标准原语。
-3. 编译器通过 `E0709` 阻止任何 `@unique` 资源在退出路径上遗漏清理，并通过 `E0208` 阻止释放后再次使用。
-4. 常规兜底释放统一用 `destroy(move self) -> void`；需要观测刷新/关闭错误时，用 `errdefer` 护航失败路径，并在正常路径显式调用 `close(move self)?`。
-
-### 微验证题
-1. **执行顺序推演**：如果依次执行 `let a = acquire_a()?; defer a.destroy(); let b = acquire_b()?; errdefer b.destroy(); let c = step_c()?`，当 `step_c()` 返回 `Err` 时，清理动作按什么顺序执行？如果 `step_c()` 成功并返回 `Ok(b)` 呢？
-2. **动手验证**：把上面 `write_audit_header` 中的 `errdefer (move f).destroy()` 改成 `defer (move f).destroy()`，再保留末尾的 `(move f).close()?`，预测编译器会报出什么错误码（提示：`f` 被 `close` 消费后，作用域结束时的 `defer` 会遭遇什么状态）？

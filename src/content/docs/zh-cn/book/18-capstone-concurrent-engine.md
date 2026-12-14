@@ -6,8 +6,6 @@ sidebar:
   order: 18
 ---
 
-## 18.1 契约导言
-
 前面六章分别建立了泛型单态化、Trait 派发、静态效应传播、无染色并发、编译期求值与安全布局边界。本章把它们焊接成一个完整的生产级骨架——**可验证并发任务引擎（Verifiable Concurrent Task Engine）**，并由编译器静态守住四条架构契约：
 
 1. **核心算子静态纯洁**：任务评分、优先级判定与分片校验全部封装在 `@pure @no_alloc @no_suspend` 内核中。
@@ -15,9 +13,7 @@ sidebar:
 3. **无染色结构化并发 + 绝对预算**：`TaskMgr` + `TaskScope` + `Channel` + `select` + `Deadline` 保证所有 Worker 在截止时间前有序排干。
 4. **超时可测、构建可剖析**：通过 `@test` 验证正常与超时取消路径，并用 `kova build --timings` 定位编译耗时瓶颈。
 
----
-
-## 18.2 痛点现场与架构蓝图
+## 引擎架构与分层设计
 
 普通并发任务引擎在长期运行后常出现三类隐蔽故障：一是在 Worker 循环里不断往外层内存池分配临时切片，运行数小时后内存缓慢爬升；二是把日志打印或堆分配悄悄写进调度核心，导致尾延迟毛刺；三是任务超时只覆盖单次重试，取消发生后后台 Worker 仍在空转。
 
@@ -39,7 +35,7 @@ sidebar:
 
 ---
 
-## 18.3 完整可运行核心实现
+## 完整实现
 
 下面代码是一个可直接通过 `kova check`、`kova test` 与 `kova run` 验证的完整引擎模块：
 
@@ -326,7 +322,7 @@ fn main() {
 
 ---
 
-## 18.4 故意触发编译器拒绝：`E0219` / `W1211` 与 `kova explain`
+## 编译器会拦截的违规写法
 
 在组合这套引擎时，两个最容易破坏“可验证性”的错误写法都会被编译器或 `--preset=agent` 静态门禁直接拦住：
 
@@ -355,7 +351,7 @@ kova lint --preset=agent --format=agent src/engine.kova
 
 ---
 
-## 18.5 心智模型与边界：资源生命周期与每帧 Arena 重置
+## 资源生命周期与每帧 `ArenaMgr` 回收
 
 梳理整套引擎的 `defer` 栈序是理解 Kova 确定性内存模型的关键：
 
@@ -376,7 +372,7 @@ main 栈帧退出时:
 
 ---
 
-## 18.6 工程权衡与 `--timings` 编译剖析
+## 实践建议与 `--timings` 编译剖析
 
 | 维度 | Do（推荐做法） | Avoid（反模式） |
 | --- | --- | --- |
@@ -404,7 +400,7 @@ kova build src/engine.kova --timings-chrome build_trace.json
 
 ---
 
-## 18.7 并发超时测试与微验证题
+## 并发超时测试与验收
 
 在同一个包或测试文件中加入 `@test` 用例，覆盖**正常完成**与**`Deadline` 超时取消**两条路径：
 
@@ -452,16 +448,3 @@ kova lint --preset=agent --format=agent src/engine.kova
 kova test src/engine.kova --sanitize=thread
 kova build src/engine.kova --release --timings
 ```
-
-**微验证题**
-
-1. 在 `test_engine_timeout_abort` 触发 `Err(SpawnErr.TimedOut)` 提前返回时，为什么仍在休眠或准备发送的 Worker 不会变成孤儿任务并访问已经销毁的 `in_ch` / `out_ch`？
-2. 如果在 `run_engine` 的工作闭包内把 `guard_count.with_lock(...)` 换成手动获取 `MutexGuard` 后在持有期间调用 `tx.send(verdict)`，编译器会报出什么诊断码？
-
-<details>
-<summary>参考解答要点</summary>
-
-1. `run_engine` 中的 `defer` 严格按 LIFO 逆序执行：`defer scope.destroy()` 排在 `out_ch.destroy()` 与 `in_ch.destroy()` 之前。函数返回 `Err(SpawnErr.TimedOut)` 时，`scope.destroy()` 会先广播取消并等待全部 Worker 退出排干，之后才销毁两条通道与 `active_workers`。
-2. 编译器会在静态检查阶段报出 `E0975`（持锁区间禁止调用可挂起函数 `tx.send`），要求将锁操作收缩到释放后再通信。
-
-</details>

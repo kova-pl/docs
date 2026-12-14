@@ -6,13 +6,9 @@ sidebar:
   order: 15
 ---
 
-## 15.1 契约导言
-
 Kova 采用**无染色结构化并发（Uncolored Structured Concurrency）**模型：语言里刻意不存在 `async`、`await`、`yield` 关键字，所有普通函数默认都能在通道或 I/O 上协作式挂起；与此同时，每一个并发子任务都必须归属于词法受限的 `TaskScope`，在作用域退出或取消前强制排干（drain）所有后台分支，杜绝无人监管的孤儿任务与超时漂移。
 
----
-
-## 15.2 痛点现场：函数染色、孤儿协程与超时漂移
+## 问题背景：函数染色、孤儿任务与超时漂移
 
 传统系统与服务端并发代码常在三个陷阱里反复踩坑：
 
@@ -22,7 +18,7 @@ Kova 采用**无染色结构化并发（Uncolored Structured Concurrency）**模
 
 ---
 
-## 15.3 最小可运行真相：`TaskMgr` + `TaskScope` + `Channel` + `select` + `Deadline`
+## 结构化并发：`TaskScope`、`Channel`、`select` 与 `Deadline`
 
 下面的完整程序启动工作池，并在一个受绝对截止时间保护的结构化作用域中扇出任务、通过 `Channel` 与 `select` 多路收集结果：
 
@@ -111,7 +107,7 @@ fn main() {
 
 ---
 
-## 15.4 故意触发编译器拒绝：`E0975` 与 `kova explain`
+## 常见编译错误：`E0975` 持锁跨挂起
 
 无染色并不等于可以无约束地挂起。Kova 有一条铁律：**持有同步锁守卫期间严禁调用任何可能挂起的函数**（否则极易制造协程级死锁）。当我们持有带 `@sync_lock_guard` 语义的锁守卫时直接调用 `Channel.send` 或 `Channel.recv`：
 
@@ -153,7 +149,7 @@ kova explain E0912
 
 ---
 
-## 15.5 心智模型与边界：调度原语、多路选择与取消
+## 工作原理：无染色调度与并发原语边界
 
 ### 1. 为什么反过来用 `@no_suspend` 而不是 `async`
 
@@ -177,7 +173,89 @@ Kova:     默认可挂起 fn ──(局部收紧)──▶ @no_suspend fn（仅�
 
 ---
 
-## 15.6 权衡：Do vs Avoid
+## 跨任务只读共享：`ref frozen` 冻结借用
+
+当多个并发任务只需要**高频只读**同一份较大数据结构（例如路由表、权限快照、规则树）时，如果套上 `Mutex[T]` 或 `RwLock[T]`，每次查询都要加锁解锁，不仅拖慢热点读取，还会把持锁禁挂起约束（`E0975`）带进调用链。如果按值拷贝给每个 Worker，又会带来不必要的内存复制开销。
+
+Kova 提供 **`ref frozen T`**（深度不可变冻结借用）解决无锁只读共享问题：
+
+- **深度不可变**：与普通只读借用 `ref T` 相同，`ref frozen T` 零拷贝、不转移所有权；更进一步，它从类型层面保证**整棵可达对象图（包含所有嵌套字段）在借用期间完全只读**，编译期静态禁止与任何 `ref mut` 写借用共存。
+- **无锁跨任务共享**：冻结后的视图可直接传给纯计算查询函数，或在 `TaskMgr` / `TaskScope` 内配合不可变隔离岛 `FrozenIsland[T]`（通过 `retain()` 零拷贝共享句柄，并在每个任务内用 `with_ref(|root: ref frozen T| { ... })` 借出只读视图）并发读取，全程零锁争用。
+- **生命周期边界**：与 `ref T` 一样，`ref frozen T` 属于词法作用域内的临时视图，不能存入结构体字段带出当前作用域（`E0901`），也不得跨越挂起点形成悬垂借用（`E0912`）。
+
+```kova
+package example.frozen_read
+
+import std.collections.{Vec}
+import std.mem.{FrozenIsland}
+import std.sync.{Channel}
+import std.task.{SpawnErr, TaskMgr, TaskScope}
+import std.time.{Deadline, Duration}
+
+pub struct RouteRule {
+    pub path_hash: u64,
+    pub weight: i64,
+}
+
+pub struct RouteConfig {
+    pub version: i64,
+    pub fallback_weight: i64,
+    pub primary: RouteRule,
+}
+
+// 接收 ref frozen RouteConfig：深度只读、零拷贝、无需加锁即可在并发任务间查询
+@pure
+@no_alloc
+@no_suspend
+fn match_weight(cfg: ref frozen RouteConfig, target_hash: u64) -> i64 {
+    if cfg.primary.path_hash == target_hash {
+        return cfg.primary.weight + cfg.version
+    }
+    return cfg.fallback_weight
+}
+
+pub fn parallel_route_lookup(
+    mgr: TaskMgr,
+    snapshot: FrozenIsland[RouteConfig],
+    hashes: []u64,
+) -> Result[Vec[i64], SpawnErr] {
+    let ch = Channel[i64].new(hashes.len())
+    defer ch.destroy()
+
+    let scope = TaskScope.new(mgr, Deadline.after(Duration.from_ms(200)))
+    defer scope.destroy()
+
+    for h in hashes {
+        let out = ch
+        let snap = snapshot.retain()
+        let hash_val = h
+        scope.spawn(move || {
+            defer snap.destroy()
+            // with_ref 在词法闭包内借出 ref frozen RouteConfig，全程零拷贝、无 Mutex 锁开销
+            let w = snap.with_ref(|cfg: ref frozen RouteConfig| -> i64 {
+                return match_weight(cfg, hash_val)
+            })
+            let _ = out.send(w)
+        })?
+    }
+
+    scope.join()?
+
+    let mut weights = Vec[i64].try_with_capacity(hashes.len()) catch {
+        return Err(SpawnErr.Other)
+    }
+    while let Some(w) = ch.try_recv() {
+        weights.push(w)
+    }
+    return Ok(move weights)
+}
+```
+
+如果数据在单线程构建阶段需要逐步组装，可先在 `std.mem.MutIsland[T]` 中构造并修改，完成初始化后调用 `.freeze()` 转为可跨任务 `retain()` 共享的 `FrozenIsland[T]`。
+
+---
+
+## 实践建议
 
 | 维度 | Do（推荐做法） | Avoid（反模式） |
 | --- | --- | --- |
@@ -186,23 +264,3 @@ Kova:     默认可挂起 fn ──(局部收紧)──▶ @no_suspend fn（仅�
 | **锁与通信** | 用 `with_lock` 提取状态并立即解锁，锁外再读写 `Channel` | 在 `MutexGuard` / `RwLock` 守卫存活期调用通道或网络 I/O（`E0975`） |
 | **多路复用** | 在 `select` 中始终包含 `canceled => ...` 与有界 `tick_ns` | 写出没有 `canceled` 分支的死等 `select` 或忙轮询循环（`W1004`） |
 | **重 CPU 计算** | 用 `mgr.offload_cpu`（`@no_suspend` 回调）移交专用 OS 线程池 | 在协作调度工作线程里跑长达数十毫秒的同步纯计算阻塞其他任务 |
-
----
-
-## 15.7 极简小结与微验证题
-
-- Kova 用无染色普通函数 + `@no_suspend` 反向约束消除 `async/await` 分裂，用 `TaskScope` 保证子任务生命周期严格闭合。
-- `Channel` 提供有界背压，`select` 提供结构化多路复用，`Mutex`/`RwLock` 受 `E0975` 静态保护，`Deadline` 消除跨层超时漂移。
-
-**微验证题**
-
-1. 为什么 `defer mgr.destroy()` 必须写在 `defer scope.destroy()` 之前？如果顺序写反会发生什么？
-2. 为什么在单元测试里使用 `TaskMgr.local(max_tasks)` 时，不能从外部线程直接调用阻塞等待子任务完成的 `scope(local_mgr, ...)`？
-
-<details>
-<summary>参考解答要点</summary>
-
-1. `defer` 按后进先出（LIFO）顺序执行。先注册 `mgr.destroy()`、后注册 `scope.destroy()`，能保证函数退出时先销毁 `TaskScope`（触发取消并排干所有子任务），再销毁 `TaskMgr`；若写反，则会先销毁调度器导致子任务仍在引用已释放的调度上下文。
-2. `TaskMgr.local` 是单线程局部管理器，只在显式调用 `mgr.join(...)` 时于当前线程推进任务队列。外部阻塞式 `scope` 等待子任务推进的同时自己占住了当前线程，会导致任务永远没有推进机会而死锁。
-
-</details>

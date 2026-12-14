@@ -3,18 +3,15 @@ title: "第 11 章：实战项目 I — 零冗余分配的 CLI 配置与日志�
 description: "综合第 4 至第 10 章全部核心能力，从零构建多文件 CLI 日志审计器 logaudit：所有权与借用、Result/? 与 AnyError、errdefer 回滚、ArenaMgr 每文件 O(1) 复位及 kova test 端到端验证。"
 ---
 
-> **契约导言**
-> - **工程矛盾**：日志与配置审计器常需一次扫描成百上千个日志切片或文件。若每读取一行就触发一次堆数组拆分、每次错误都靠手工清理半成品容器，程序很快就会在高频扫描下产生分配毛刺，并在某个解析错误分支上悄悄泄漏资源。
-> - **前置依赖**：第 4–10 章全部内容（仿射所有权与四态借用、结构体与枚举、`Result`/`?`/`AnyError`、`defer`/`errdefer`/`destroy`、`[N]T`/切片/`ArenaMgr`、多文件包结构与 `@test`）。
-> - **本章不变量**：
->   1. 规则解析构造器通过 `errdefer` 保证任一语法错误行 100% 零泄漏回滚；
->   2. 逐行扫描使用 `std.text.split` 游标与定长 `[3]u64` 计数器，核心循环**零额外堆向量分配**；
->   3. 临时命中记录托管在**每文件作用域内**的 `ArenaMgr`，单文件结束时 O(1) 整块回收（杜绝 `W1211` 跨文件累积）；
->   4. 领域包只暴露 `pub` 契约与具体 `enum` 错误，CLI 入口边界统一收口为脱敏 `std.err.AnyError`。
+第 4 至第 10 章分别建立了所有权、错误处理、确定性清理、内存管理与模块测试的单个零件。本章将它们组合为一个完整的多文件 CLI 工具 `logaudit`，从零实现一个具备零泄漏回滚、每文件 O(1) 内存复位与脱敏错误链的日志配置审计器。
 
----
+在阅读和动手实现过程中，可以重点关注四条贯穿始终的工程约束：
+1. 规则解析构造器通过 `errdefer` 保证任一语法错误行 100% 零泄漏回滚；
+2. 逐行扫描使用 `std.text.split` 游标与定长 `[3]u64` 计数器，核心循环**零额外堆向量分配**；
+3. 临时命中记录托管在**每文件作用域内**的 `ArenaMgr`，单文件结束时 O(1) 整块回收（杜绝 `W1211` 跨文件累积）；
+4. 领域包只暴露 `pub` 契约与具体 `enum` 错误，CLI 入口边界统一收口为脱敏 `std.err.AnyError`。
 
-## 1. 痛点现场与多文件架构设计
+## 项目目标与多文件架构
 
 写一个命令行工具 `logaudit`：它读取一份审计规则配置文件（格式为 `SEVERITY:KEYWORD:MIN_HITS`，例如 `ERROR:panic:1`），随后按路径扫描多个日志文件，统计各严重级别命中次数与超阈值规则数，并在出现错误时输出带上下文链的诊断。
 
@@ -48,9 +45,9 @@ main.kova (CLI 入口)
 
 ---
 
-## 2. 完整多文件实现
+## 多文件完整实现
 
-### 2.1 清单文件：`mod.kova`
+### 清单文件：`mod.kova`
 
 ```kova
 Mod { name: "logaudit", edition: "0.5" }
@@ -60,7 +57,7 @@ kova_version = "0.5.0"
 fs = ["."]
 ```
 
-### 2.2 领域配置与 `errdefer` 回滚：`src/config.kova`
+### 领域配置与 `errdefer` 回滚：`src/config.kova`
 
 `RuleSet` 将内部动态数组 `items` 保持包内私有，使任何外部包都无法绕过 `RuleSet.parse` 构造空规则集（由第 10 章 `E0212` 守卫）：
 
@@ -185,7 +182,7 @@ impl RuleSet {
 }
 ```
 
-### 2.3 零冗余分配扫描器与 `ArenaMgr`：`src/scanner.kova`
+### 零冗余分配扫描器与 `ArenaMgr`：`src/scanner.kova`
 
 为了统计“每条规则是否达到 `min_hits` 阈值”，我们需要一个长度等于 `rules.len()` 的临时计数器列表；同时为了避免全局堆分配毛刺，我们在函数内部用受限 `ArenaMgr` 托管它，并在函数退出时 O(1) 销毁，只返回栈上的纯值结构 `AuditReport`（含 `[3]u64` 定长计数器）：
 
@@ -285,7 +282,7 @@ pub fn scan_log_chunk(
 }
 ```
 
-### 2.4 CLI 入口与 `AnyError` 边界收口：`src/main.kova`
+### CLI 入口与 `AnyError` 边界收口：`src/main.kova`
 
 ```kova
 package logaudit
@@ -390,7 +387,7 @@ fn main() {
 
 ---
 
-## 3. 调试实战：用 `kova check --format=agent` 与 `kova explain` 排除陷阱
+## 常见编译错误与诊断工作流
 
 开发过程中极易遇到两个典型失误，下面演示如何借助 Kova 工具链在秒级定位并修复。
 
@@ -429,7 +426,7 @@ kova lint --preset=agent --format=agent
 
 ---
 
-## 4. 端到端集成测试与验证：`tests/audit_test.kova`
+## 集成测试与端到端验证：`tests/audit_test.kova`
 
 集成测试包 `logaudit_test` 位于 `tests/` 目录，**仅依赖 `logaudit.config` 与 `logaudit.scanner` 的 `pub` 契约**，完整验证规则回滚与扫描统计：
 
@@ -491,7 +488,7 @@ kova test .
 
 ---
 
-## 5. 架构权衡与工程边界（Do / Avoid）
+## 架构取舍与实践建议
 
 | 维度 | Do（本项目采用） | Avoid（工程隐患） |
 | --- | --- | --- |
@@ -500,15 +497,3 @@ kova test .
 | **跨包错误边界** | `config`/`scanner` 返回精确 `ConfigErr`/`ScanErr`，`main` 统一升格为脱敏 `AnyError` | 让底层领域包直接依赖 `AnyError`，导致调用方与测试失去精确匹配能力 |
 | **借用与所有权分工** | `scan_log_chunk(rules: ref RuleSet, ...)` 只读借用规则集 | 每次扫描都把 `RuleSet` 克隆一份或来回 `move` 进出函数 |
 | **构造中途出错** | 解析规则时 `errdefer items.destroy()` 自动回滚半成品 | 靠手工在每个 `return Err(...)` 前复制粘贴 `items.destroy()` |
-
----
-
-## 6. 小结与拓展微挑战
-
-### 核心小结
-1. 你已经完整打通了 Kova 系统编程第一阶段的核心工程闭环：**仿射所有权 + 显式错误传播 + 确定性 `defer`/`errdefer` + `ArenaMgr` 作用域批量分配 + 多包可见性边界 + `@test` 端到端测试**。
-2. 遵循“底层精确枚举 + 顶层脱敏 `AnyError`”和“局部循环 `ArenaMgr` + 零分配游标”后，程序的内存行为与失败路径在编译期即完全透明可审计。
-
-### 拓展微挑战
-1. **加入精确命中行号预览（零堆泄露出参）**：为 `AuditReport` 增加一个定长栈内联数组 `pub sample_lines: [4]i64`（与 `pub sample_count: u8`），记录最先命中的最多 4 个行号；运行 `kova test` 验证结果依然保持零堆分配返回。
-2. **模拟故障回滚**：在 `src/config.kova` 中故意把 `RuleSet.parse` 的第 2 条规则写成合法、第 3 条写成非法阈值（如 `ERROR:panic:abc`），验证在 `ConfigErr.InvalidThreshold(3)` 返回后 `AnyError.format_json()` 是否只包含 `config_path` 且自动脱敏 `audit_token`。
