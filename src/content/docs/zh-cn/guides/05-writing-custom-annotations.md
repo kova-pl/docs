@@ -1,25 +1,26 @@
 ---
 title: "高级主题：编写自定义编译期注解（以 @Route 为例）"
-description: "端到端掌握 Kova 自定义编译期注解的设计与实战：类型化 @annotation Schema、comptime 静态校验、常见诊断码排查、静态高阶切面与所有权/效应守恒，以及 std.meta 元信息消费。"
+description: "端到端掌握 Kova 自定义编译期注解的设计与实战：定义 @Route Schema、方案 A（std.meta + comptime for 自动注册 HttpRouter）、方案 B（显式白名单 + @annotation(target: .fn_wrap) 静态切面）及所有权/效应守恒。"
 sidebar:
   label: "编写自定义编译期注解"
   order: 5
 ---
 
-在不少系统语言和框架里，自定义注解往往意味着编写黑盒过程宏（Proc-Macro）或操作 Token 流：不仅要额外维护一套宏展开工程，还会让函数真实签名、源码行号与报错位置变得扑朔迷离。Kova 选择了另一条更透明的路径：用 **类型化 `@annotation` Schema + `comptime` 纯函数 + 静态高阶切面** 替代黑盒宏展开。所有注解参数都在编译期完成强类型检查，不篡改 AST，也不改变原函数的公开签名与行号。
+很多开发者刚看到 Kova 的 `@annotation` 时，会顺着过程宏或 Spring 的直觉发问：如果只声明一个纯值结构体并贴在函数上，这些注解怎么真正驱动 Web 路由生效？
 
-本指南以 Web 框架中常见的 `@Route` 为主线，带你走完从定义 Schema、拦截错误、叠加静态切面到消费元信息的完整流程。
+Kova 既不用修改 AST 的黑盒过程宏，也不在程序启动后靠运行期反射全量扫描包路径。相反，它把自定义注解拆成两步透明机制：先在编译期声明 **强类型 `@annotation` 元信息**，再通过 **显式消费** 将其落成普通代码——既可以用 **方案 A（`std.meta` + `comptime for` 编译期反射自动挂载）**，也可以用 **方案 B（显式白名单注册 + `@annotation(target: .fn_wrap)` 编译期静态切面）**。
+
+下面用同一个 `@Route` → `std.http.HttpRouter` → `HttpTestClient` / `HttpServer` 的 Web 路由闭环，把两条路径完整跑通。
 
 ---
 
-## 第一步：定义 `@Route` 注解 Schema
+## 第一步：定义 `@Route` 注解 Schema 与编译期校验
 
-在 Kova 中，自定义注解本质上是一个标注了 `@annotation(...)` 的 **纯值 `struct`**。下面我们在 `web.router` 包中声明 `@Route`：
+在 Kova 中，元数据注解本质上是一个标注了 `@annotation(...)` 的纯值 `struct`。我们先在 `web.router` 包中声明 `@Route`：
 
 ```kova
 package web.router
 
-// 1. 声明类型化注解 Schema：仅限纯值 struct，不可标注 @unique
 @annotation(targets: [.fn], repeatable: false)
 pub struct Route {
     pub method: String,
@@ -27,73 +28,24 @@ pub struct Route {
     pub timeout_ms: i64 = 3000,
     pub auth: Option[String] = None,
 }
-
-// 2. 用普通 comptime 函数在编译期拼接并校验路由前缀
-comptime fn api_v1(sub: String) -> String {
-    return "/api/v1" + sub
-}
-
-pub struct OrderReq {
-    pub sku: String,
-    pub qty: i64,
-}
-
-pub struct OrderResp {
-    pub order_id: i64,
-}
-
-pub enum ApiErr {
-    InvalidQty,
-}
-
-// 3. 在处理函数上应用 @Route：所有参数在编译期求值与类型检查
-@Route(method: "POST", path: api_v1("/orders"), auth: "bearer")
-pub fn create_order(req: OrderReq) -> Result[OrderResp, ApiErr] {
-    if req.qty <= 0 {
-        return Err(ApiErr.InvalidQty)
-    }
-    return Ok(OrderResp { order_id: 1001 })
-}
 ```
 
-这里有四处值得留意的语言细节：
+这里的几条语法细节由编译器直接校验：
 
-- **`targets` 精确限定附着目标**：`targets: [.fn]` 表示 `@Route` 只能写在函数声明上（其他常见目标还有 `.struct`、`.enum`、`.field`、`.variant`）。
-- **默认值与命名参数**：`timeout_ms: i64 = 3000` 让调用方可以省略超时配置；传参统一使用冒号 `key: value`。
-- **`Option[T]` 裸值语法糖**：`auth` 字段类型是 `Option[String]`，使用时可以直接写 `auth: "bearer"`，编译器会自动包装为 `Some("bearer")`，免去冗余的 `Some(...)`。
-- **跨包可见性**：将 `Route` 声明为 `pub struct` 后，其他包既可以通过 `import web.router.{Route}` 直接写 `@Route(...)`，也可以用限定名 `@web.router.Route(...)`。
+- **`targets: [.fn]`**：限定 `@Route` 只能写在函数声明上（跨包使用需声明为 `pub struct`）。
+- **`timeout_ms: i64 = 3000`**：支持字段默认值，调用方使用冒号 `key: value` 命名传参。
+- **`auth: Option[String] = None`**：`Option[T]` 字段支持直接传裸值（如 `auth: "bearer"`），编译器自动包装为 `Some("bearer")`。
 
----
+一旦注解定义或使用违背 Schema 契约，编译器前端立即拦截并给出精确诊断码：
 
-## 第二步：编译期校验与常见报错
+| 诊断码 | 触发场景 | 示例错误写法 |
+| --- | --- | --- |
+| **`E0804`** | Schema 不是纯值 `struct` | 给 `@annotation` 结构体加 `@unique`，或字段含 `@unique` 资源、视图、`dyn Trait`、闭包 |
+| **`E0801`** | 附着目标不合法 | 把 `targets: [.fn]` 的 `@Route(...)` 错贴到 `struct` 上 |
+| **`E0802`** | 违反不可重复约束 | 在 `repeatable: false` 时对同一函数贴两次 `@Route(...)` |
+| **`E0803`** | 实参不合法或缺失 | 漏传必填 `method:`、写错字段名、用 `=` 代替 `:`，或传入运行期变量 |
 
-Kova 在编译前端就会针对 `@annotation` 的定义与使用执行四项静态核验，任何不合法写法都会在运行前被精准拦截：
-
-| 诊断码 | 触发场景 | 示例错误写法 | 修复方式 |
-| --- | --- | --- | --- |
-| **`E0804`** | Schema 不是纯值 `struct` | 在 `@annotation` 结构体上加 `@unique`，或字段含 `@unique` 资源、视图、`dyn Trait`、闭包 | 只使用标量、`String`、纯值 `struct`/`enum`、`Option[T]` 等编译期可求值类型 |
-| **`E0801`** | 附着目标不合法 | 把声明为 `targets: [.fn]` 的 `@Route(...)` 标在了 `struct` 上 | 修正标注位置，或在 Schema 的 `targets` 列表中显式补充目标种类 |
-| **`E0802`** | 违反不可重复约束 | 在同一个函数上写了两次 `@Route(...)`，而 Schema 为 `repeatable: false` | 删除重复标注，或对需要多次附着的注解（如 `@Column`）设置 `repeatable: true` |
-| **`E0803`** | 参数不合法或缺失 | 漏传必填字段 `method:`、写错字段名、用 `=` 代替 `:`，或传入运行期变量 | 补全必填字段，使用 `key: value` 语法并保证实参为编译期常量表达式 |
-
-下面演示 `E0804` 与 `E0801` 的典型触发与报错：
-
-```kova
-package web.router_errors
-
-@unique
-pub struct DbConn {
-    pub fd: i64,
-}
-
-// 错误 E0804：@annotation 结构体字段不得包含 @unique 资源类型
-@annotation(targets: [.fn])
-pub struct BadRoute {
-    pub conn: DbConn,
-}
-```
-
-如果把 `targets: [.fn]` 的 `@Route` 错贴到结构体上：
+例如，若误将 `@Route` 贴到结构体上：
 
 ```kova
 @Route(method: "GET", path: "/health")
@@ -102,7 +54,7 @@ pub struct HealthPayload {
 }
 ```
 
-编译器直接定位到错贴位置：
+编译器在编译期立刻报错：
 
 ```text
 error[E0801]: annotation `@Route` cannot be applied to `struct`
@@ -112,149 +64,214 @@ error[E0801]: annotation `@Route` cannot be applied to `struct`
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ allowed targets for `@Route`: [.fn]
 ```
 
-此外，你可以编写 `comptime fn` 对注解参数做前置静态计算，例如提前校验路径必须以 `"/"` 开头并产出编译期常量表：
-
-```kova
-comptime fn checked_route_path(prefix: String, sub: String) -> String {
-    return prefix + sub
-}
-
-const ORDERS_ROUTE: String = checked_route_path("/api/v1", "/orders")
-```
-
 ---
 
-## 第三步：用静态高阶函数切面附加运行时行为
+## 第二步（方案 A）：用 `std.meta` + `comptime for` 自动注册进 `HttpRouter`
 
-在很多框架里，注解不仅携带元信息，还常希望配套重试（`@Retry`）、追踪（`@Trace`）或鉴权（`@Route`）等横切行为。Kova **禁止注解在暗中篡改函数体或改变公开签名**，而是鼓励用 **静态高阶函数切面** 显式包装调用链——既保留原函数的清晰签名与源码行号，又让编译器静态守住两道底线：
-
-### 1. 所有权守恒：禁止重复消费 `@unique` 参数
-
-假设你想为带 `@Retry` 语义的请求执行重试切面。如果原函数消费了一个 `@unique` 线性资源（例如一次性请求令牌 `AuthLease`），那么在循环里多次把同一个 `move lease` 传给原函数会在编译期被直接拦截（`E0208` 使用已移动值）——因为第二次重试时所有权早已转移。
+当你希望像控制器（Controller）那样，把一组带 `@Route` 的处理函数统一扫描挂载到 `std.http.HttpRouter` 时，可以使用 `std.meta` 在 **编译期** 展开全部注册代码——运行期零反射开销，且所有路径格式错误都在编译阶段直接拦截。
 
 ```kova
-package web.aspect_safety
+@allow(experimental, reason: "使用 std.meta 编译期反射与 std.http 路由器")
+package app.auto_router
 
 import std.fmt.{println}
-
-@unique
-pub struct AuthLease {
-    pub token_id: i64,
+import std.http.{
+    HttpErr,
+    HttpRequest,
+    HttpResponse,
+    HttpRouter,
+    HttpServer,
+    HttpTestClient,
+    RouteParams,
 }
+import std.meta
+import std.text.{starts_with}
+import web.router.{Route}
 
-pub fn consume_once(move lease: AuthLease) -> i64 {
-    return lease.token_id
-    // lease 在作用域退出时自动执行 drop
-}
+pub struct OrderController {}
 
-// 切面高阶函数：对于可重试逻辑，要求调用方传入按值或只读借用的纯查询，而非消费型 @unique
-pub fn with_retry[R](attempts: i64, op: fn() -> Option[R]) -> Option[R] {
-    let mut i: i64 = 0
-    while i < attempts {
-        if let Some(res) = op() {
-            return Some(res)
-        }
-        i += 1
+impl OrderController {
+    @Route(method: "GET", path: "/api/v1/health")
+    pub fn health(_req: HttpRequest, _params: RouteParams) -> Result[HttpResponse, HttpErr] {
+        return Ok(HttpResponse.ok_json("{\"status\":\"ok\"}"))
     }
-    return None
-}
-```
 
-如果业务确实需要“只执行一次并消费 `@unique` 句柄”，编译器会迫使你把切面收敛为单次执行的包裹器（如 `with_trace`），或者让重试逻辑只持有只读视图 `ref AuthLease`，从根源杜绝二次释放或悬空消费。
-
-### 2. 效应守恒：绝不在暗中污染 `@no_alloc` / `@no_suspend` 路径
-
-由于高阶切面就是普通 Kova 函数，效应约束会沿着调用链自动穿透校验。如果你为 `@no_alloc` 或 `@no_suspend` 的核心处理函数套了一个会打印日志（`@io`）或分配堆内存的 `with_trace` 切面，而外层调用方声明了 `@no_alloc` / `@no_suspend`，编译器立刻报出 `E0219` 或 `E0220`：
-
-```kova
-@annotation(targets: [.fn])
-pub struct Trace {
-    pub span_name: String,
+    @Route(method: "POST", path: "/api/v1/orders", auth: "bearer")
+    pub fn create_order(req: HttpRequest, _params: RouteParams) -> Result[HttpResponse, HttpErr] {
+        if req.body.len() == 0 {
+            return Ok(HttpResponse.bad_request("empty body"))
+        }
+        return Ok(HttpResponse.created_json("{\"order_id\":1001}"))
+    }
 }
 
-@no_alloc
-@no_suspend
-fn fast_health_check() -> i64 {
-    return 200
-}
+// 框架侧通用挂载器：在编译期遍历控制器方法并静态校验 @Route 参数
+pub fn mount_controller[C](mut router: HttpRouter) -> void {
+    comptime for func in std.meta.functions_of(comptime C) {
+        comptime for ann in std.meta.annotations_of(func) {
+            if ann is Route {
+                let route: Route = ann
+                comptime assert(starts_with(route.path, "/"), "route path must start with '/'")
+                comptime assert(
+                    route.method == "GET" || route.method == "POST",
+                    "unsupported HTTP method in @Route",
+                )
 
-// 带 @io 日志的切面函数：只能在普通或 @io 外壳层调用，绝不会悄无声息渗入 @no_alloc 内核
-@io
-pub fn with_trace[R](span_name: String, op: fn() -> R) -> R {
-    println(f"[trace:enter] {span_name}")
-    let out = op()
-    println(f"[trace:exit] {span_name}")
-    return out
-}
-
-@Trace(span_name: "healthz")
-pub fn handle_healthz() -> i64 {
-    return fast_health_check()
+                if route.method == "GET" {
+                    router.get(route.path, func)
+                } else if route.method == "POST" {
+                    router.post(route.path, func)
+                }
+            }
+        }
+    }
 }
 
 fn main() {
-    let code = with_trace("healthz", || -> i64 {
-        return handle_healthz()
-    })
-    println(f"status={code}")
+    let mut router = HttpRouter.new()
+    defer router.destroy()
+
+    // 编译期展开为 router.get("/api/v1/health", ...) 与 router.post("/api/v1/orders", ...)
+    mount_controller[OrderController](mut router)
+
+    // 1. 进程内无套接字端到端验证请求分发
+    let client = HttpTestClient.simple(router)
+    let health_resp = client.get("/api/v1/health") catch err {
+        println(f"health check failed: {err:?}")
+        return
+    }
+    let order_resp = client.post_json("/api/v1/orders", "{\"sku\":\"KOVA-1\"}") catch err {
+        println(f"create order failed: {err:?}")
+        return
+    }
+    println(f"health={health_resp.status} order={order_resp.status}")
+
+    // 2. 真实网络服务只需绑定监听端口并按请求分发
+    let mut srv = HttpServer.bind("127.0.0.1", 8080) catch err {
+        println(f"bind skipped or failed: {err:?}")
+        return
+    }
+    defer srv.close()
 }
 ```
 
-可以看到：`fast_health_check` 与 `handle_healthz` 的签名、行号和效应担保丝毫不受影响，而所有横切追踪逻辑都在 `with_trace` 调用处一目了然。
+方案 A 的核心优势是 **零运行期扫描成本**：`comptime for` 在编译期间把 `OrderController` 的路由全部展开成直接的 `router.get(...)` 与 `router.post(...)` 调用。如果有人漏写了路径开头的 `"/"`（比如写了 `path: "orders"`），`comptime assert` 会直接在编译阶段阻断构建，根本等不到服务上线。
 
 ---
 
-## 第四步：配合 `std.meta` 与工具链消费元信息
+## 第三步（方案 B）：显式白名单注册 + `@annotation(target: .fn_wrap)` 编译期高阶切面
 
-当框架或代码生成工具需要在编译期或 CI 阶段读取类型结构与契约形状时，可以结合实验性模块 `std.meta`（导入时需用 `@allow(experimental, reason: "...")` 确认）以及命令行内省工具完成静态审计，而不需要在运行期依赖反射字典：
+自动扫描控制器写起来很省事，但在大型核心服务里，团队往往希望 **显式列出对外暴露的每一条路由** （打开注册入口一眼就能看清全部暴露面，防止误把新加的内部方法顺带挂到公网上），同时又希望鉴权、追踪、重试等横切逻辑通过注解 **自动生效**，而不用在每个调用处手写包装函数。
+
+这就是 `@annotation(target: .fn_wrap)` 的用武之地：它允许注解直接为目标函数提供一层 **编译期静态包装器 `wrap`**，在不篡改 AST、不改变函数公开签名、不打乱源码行号的前提下，自动织入前置与后置逻辑。
+
+### 1. 定义 `@RequireAuth` 切面与显式挂载器
 
 ```kova
-@allow(experimental, reason: "使用 std.meta 在编译期检查接口请求结构与线协议契约")
-package web.meta_audit
+@allow(experimental, reason: "使用 std.meta 与 std.http")
+package app.explicit_router
 
+import std.fmt.{println}
+import std.http.{
+    HttpErr,
+    HttpRequest,
+    HttpResponse,
+    HttpRouter,
+    HttpTestClient,
+    RouteParams,
+}
 import std.meta
-import std.meta.{WireShape}
+import std.task.{Local}
+import web.router.{Route}
 
-@derive(Json)
-pub struct CreateOrderDto {
-    @json(rename: "sku_code")
-    pub sku: String,
-    pub qty: i64 = 1,
+// 1. 声明函数包装切面注解：target: .fn_wrap
+@annotation(target: .fn_wrap)
+pub struct RequireAuth {
+    pub role: String,
 }
 
-comptime fn verify_dto_shape() -> bool {
-    let shape: WireShape = meta.deserialize_shape[CreateOrderDto]()
-    if shape.member_count != 2 {
-        return false
+// 2. 实现编译期静态 wrap 协议：零 AST 篡改、保留原函数签名与行号
+impl RequireAuth {
+    pub fn wrap[F, Args, R](
+        comptime cfg: RequireAuth,
+        comptime meta: std.meta.FnMeta,
+        inner: F,
+        args: Args,
+    ) -> R {
+        let current_role = Local[String].new("auth_role").get_or("guest")
+        println(f"[auth] handler={meta.name} required={cfg.role} actual={current_role}")
+        return inner(args)
     }
-    for member in shape {
-        if member.name == "sku" && member.wire_name != "sku_code" {
-            return false
-        }
-    }
-    return true
 }
 
-const DTO_CONTRACT_OK: bool = verify_dto_shape()
+// 3. 在处理函数上同时叠加 @Route（元信息）与 @RequireAuth（编译期切面）
+@Route(method: "POST", path: "/api/v1/admin/refund")
+@RequireAuth(role: "admin")
+pub fn refund_order(req: HttpRequest, _params: RouteParams) -> Result[HttpResponse, HttpErr] {
+    if req.body.len() == 0 {
+        return Ok(HttpResponse.bad_request("missing refund payload"))
+    }
+    return Ok(HttpResponse.ok_json("{\"refunded\":true}"))
+}
+
+// 4. 显式白名单挂载：只读取 @Route 元信息注册；@RequireAuth 已在调用边界自动织入
+pub fn mount_handler(mut router: HttpRouter, comptime handler: fn(HttpRequest, RouteParams) -> Result[HttpResponse, HttpErr]) -> void {
+    let route: Route = std.meta.annotation_of[Route](comptime handler)
+    if route.method == "GET" {
+        router.get(route.path, handler)
+    } else if route.method == "POST" {
+        router.post(route.path, handler)
+    }
+}
+
+fn main() {
+    let mut router = HttpRouter.new()
+    defer router.destroy()
+
+    // 显式列出暴露接口，代码审查一眼即可看清全部公网路由
+    mount_handler(mut router, comptime refund_order)
+
+    let client = HttpTestClient.simple(router)
+    let resp = Local[String].new("auth_role").with("admin", || -> Result[HttpResponse, HttpErr] {
+        return client.post_json("/api/v1/admin/refund", "{\"order_id\":1001}")
+    }) catch err {
+        println(f"refund call failed: {err:?}")
+        return
+    }
+    println(f"refund status={resp.status}")
+}
 ```
 
-结合 CLI 工具链，团队可以在本地和 CI 中零成本完成静态核验与线协议导出：
+可以看到，调用方和 `mount_handler` 既不需要手写 `with_auth(...)` 样板，也不会丢掉 `refund_order` 原本的函数类型与调试行号；而当业务需要针对 `HttpHandler` 在鉴权失败时直接短路返回 HTTP 403 响应时，只需将 `wrap` 的返回与参数收敛为 `Result[HttpResponse, HttpErr]` 与 `(HttpRequest, RouteParams)` 即可安全构造 `HttpResponse`。
 
-```sh
-# 1. 静态检查全部 @annotation Schema、comptime 校验与效应边界
-kova check src/ --format=agent
+### 2. 切面的两道编译期安全守卫
 
-# 2. 导出 @derive(Json) 数据结构的完整 WireShape 契约供前后端/网关对齐
-kova inspect wire-shape src/router.kova --json
-```
+正因为 `@annotation(target: .fn_wrap)` 生成的是普通强类型 Kova 调用，编译器会像普通函数一样守住所有权与静态效应底线，绝不允许切面暗中破坏原函数的安全契约：
+
+#### 所有权守恒：禁止重复消费 `@unique` 参数
+
+假设你编写了一个 `@Retry(attempts: 3)` 切面，在 `wrap` 内部循环调用 `inner(args)`。如果被标注的原函数接收了一个 `@unique` 线性资源（例如 `move ticket: SessionTicket`），那么在循环里第二次调用 `inner(args)` 会直接触发 **`E0208`（使用已移动绑定）**——编译器拒绝在可能多次重试的切面中重复移动所有权。只有纯值或只读借用（`ref`）参数的函数才能安全叠加 `@Retry`，`@unique` 资源则由编译器强制要求“至多消费一次”，未移交时在作用域退出自动执行 `drop`。
+
+#### 效应守恒：禁止向 `@no_alloc` / `@no_suspend` 路径注入副作用
+
+如果一个健康检查或锁内处理函数标有 `@no_alloc` 或 `@no_suspend`，而你给它贴了一个内部会打印日志（`@io`）或使用动态 `Vec` 缓冲（堆分配）的 `@Trace` / `@RequireAuth` 切面，编译器在静态效应传播阶段会立刻以 **`E0219`**（违反 `@no_alloc`）或 **`E0220`**（违反 `@no_suspend`）阻断编译。切面永远无法悄无声息地把堆分配或挂起操作渗入核心热路径。
 
 ---
 
-## 实践建议
+## 第四步：方案 A vs 方案 B 选型对比与实践建议
+
+| 对比维度 | 方案 A：`std.meta` + `comptime for` 自动挂载 | 方案 B：显式白名单 + `.fn_wrap` 切面 |
+| --- | --- | --- |
+| **路由暴露透明度** | 控制器内带 `@Route` 的函数自动挂载，新增接口零样板 | 必须显式写入白名单挂载列表，适合强审计核心服务 |
+| **切面织入方式** | 元数据驱动配置（如按 `route.auth` 分发） | 声明式 `@RequireAuth` / `@Trace` 自动在函数外层织入 |
+| **运行期开销** | 零运行期反射扫描，编译期展开为直调注册 | 零 AST 篡改，编译期静态单态化内联包装 |
+| **适用场景** | CRUD 控制器较多、路由规律统一的业务服务 | 高安全网关、需严格审计暴露面与横切策略的核心模块 |
+
+### 实践建议
 
 | 维度 | Do（推荐做法） | Avoid（反模式） |
 | --- | --- | --- |
 | **Schema 设计** | 保持 `@annotation` 结构体为小巧纯值，用 `Option[T]` 默认 `None` 减少调用噪音 | 试图把 `@unique` 资源、数据库连接或闭包塞进注解 Schema（`E0804`） |
-| **目标与重复性** | 精确指定 `targets: [...]` 与 `repeatable`，让误用立即在编译期报错 | 全部开放为任意目标或无节制允许重复注解导致歧义 |
-| **横切行为** | 用显式静态高阶函数（`with_trace` / `with_retry`）包裹调用，守住所有权与效应边界 | 期待注解在编译期偷偷重写原函数签名或吞掉 `@unique` 所有权 |
-| **简单复用** | 只有一两处需要复用的普通逻辑，直接调用普通辅助函数即可 | 为简单的两行前缀检查强行堆砌自定义注解与元编程抽象 |
+| **路由校验** | 在 `mount_controller` / `mount_handler` 里用 `comptime assert` 提前拦截非法路径与方法 | 等到进程启动甚至收到线上请求后才发现路由配置写错 |
+| **切面与所有权** | 对会多次调用 `inner` 的切面只接收纯值或 `ref` 参数；`@unique` 资源保持单次消费 | 试图在 `@Retry` 切面循环里重复传递 `move` 所有权（`E0208`） |
+| **切面与效应** | 把含 `@io` 日志或堆分配的切面留给外层服务边界，守住内核 `@no_alloc` 边界 | 期望切面绕过 `@no_alloc` / `@no_suspend` 静态效应检查 |
