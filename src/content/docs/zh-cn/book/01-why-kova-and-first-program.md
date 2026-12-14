@@ -80,11 +80,9 @@ fn clamp_port(port: i64) -> i64 {
     return port
 }
 
-@io
-pub fn main() -> i64 {
+fn main() {
     let port = clamp_port(8080)
     println(f"ready on port {port}")
-    return 0
 }
 
 @test("clamp_port keeps valid port and clamps boundaries")
@@ -106,8 +104,8 @@ kova run     # 编译并运行 main，输出 ready on port 8080
 这里有四条从第一行代码就成立的事实：
 
 - 每个 `.kova` 文件以 `package <name>` 开头，语句末尾**不需要分号**。
-- `main` 必须标注 `pub`，返回 `i64` 作为进程退出码（`0` 表示正常退出）。
-- `clamp_port` 标注了 `@pure`，编译器静态担保它绝不执行 I/O 或修改外部状态；`main` 调用了 `println`，因此标注 `@io`。
+- `main` 是程序入口，直接写为 `fn main()` 即可，无需 `pub`、`@io` 或手动返回 `0`。
+- `clamp_port` 标注了 `@pure`，编译器静态担保它绝不执行 I/O 或修改外部状态；普通函数若需执行 I/O 则显式标注 `@io`。
 - 单元测试就是带 `@test("...")` 注解的普通函数，无需额外测试框架即可由 `kova test` 发现并执行。
 
 ---
@@ -154,7 +152,7 @@ kova explain --diagnostic E0209
 | 推荐（Do） | 避免（Avoid） |
 | --- | --- |
 | 写代码前先 `kova query <symbol>` 核对签名，再落笔 | 凭其他语言经验猜测标准库函数名与参数顺序 |
-| 给纯计算辅助函数主动标注 `@pure`，让编译器锁死副作用边界 | 把所有逻辑堆进一个 `@io` 的 `main` 函数里 |
+| 给纯计算辅助函数主动标注 `@pure`，让编译器锁死副作用边界 | 把所有逻辑堆进一个 `main` 函数里 |
 | 每次小改动先跑 `kova check` 与 `kova test` | 攒几百行改动再一次性 `kova run` 排查报错 |
 | 单元测试直接用 `@test("清晰描述")` 紧邻被测函数编写 | 只靠手动 `println` 肉眼核对输出 |
 
@@ -166,5 +164,5 @@ kova explain --diagnostic E0209
 
 **微验证题**：
 
-1. 将本节 `main` 函数上的 `@io` 改为 `@pure` 并运行 `kova check`，会触发哪个错误码？运行 `kova explain --diagnostic <CODE>` 验证你的判断。
+1. 给本节 `main` 函数加上 `@pure` 注解并运行 `kova check`，会触发哪个错误码？运行 `kova explain --diagnostic <CODE>` 验证你的判断。
 2. 在终端执行 `kova query std.text.starts_with --json`，确认它的参数类型与返回类型分别是什么。

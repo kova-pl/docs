@@ -79,8 +79,7 @@ pub fn arch_tag() -> String {
 
 // 应用自定义注解：Option[String] 字段支持直接传裸值 "core-net"
 @Route(method: "POST", path: "/v1/frames", owner: "core-net")
-@io
-pub fn main() -> i64 {
+fn main() {
     let hdr = FrameHeader {
         magic: 0x4B4F5641,
         flags: 1,
@@ -88,7 +87,6 @@ pub fn main() -> i64 {
         reserved: [MASKS[0]; MAX_SLOTS],
     }
     println(f"env={arch_tag()} slots={MAX_SLOTS} hdr={hdr:?}")
-    return 0
 }
 ```
 

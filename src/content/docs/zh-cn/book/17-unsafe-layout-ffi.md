@@ -72,12 +72,10 @@ pub fn inspect_cstr(ptr: *u8) -> CBufferStat {
     return CBufferStat { status: CheckStatus.Ok, length: len }
 }
 
-@io
-pub fn main() -> i64 {
+fn main() {
     let raw: [5]u8 = [0x6B, 0x6F, 0x76, 0x61, 0x00]
     let stat = inspect_cstr(&raw[0])
     println(f"status={stat.status:?} len={stat.length}")
-    return 0
 }
 ```
 

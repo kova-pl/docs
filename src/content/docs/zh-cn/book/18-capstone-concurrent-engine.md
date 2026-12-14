@@ -303,8 +303,7 @@ pub fn run_engine(
     })
 }
 
-@io
-pub fn main() -> i64 {
+fn main() {
     let mgr = TaskMgr.isolated(2, 32)
     defer mgr.destroy()
 
@@ -318,11 +317,10 @@ pub fn main() -> i64 {
 
     let report = run_engine(mgr, jobs[0..5], 2, 1000) catch err {
         println(f"engine error: {err:?}")
-        return 1
+        return
     }
 
     println(f"report={report:?}")
-    return 0
 }
 ```
 

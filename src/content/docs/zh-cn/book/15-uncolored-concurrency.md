@@ -92,20 +92,18 @@ pub fn run_fanout(mgr: TaskMgr, ids: []i64) -> Result[Vec[i64], SpawnErr] {
     return Ok(move results)
 }
 
-@io
-pub fn main() -> i64 {
+fn main() {
     let mgr = TaskMgr.isolated(2, 64)
     defer mgr.destroy()
 
     let ids: [3]i64 = [1, 2, 3]
     let out = run_fanout(mgr, ids[0..3]) catch err {
         println(f"fanout failed: {err:?}")
-        return 1
+        return
     }
     defer out.destroy()
 
     println(f"collected={out.len()}")
-    return 0
 }
 ```
 

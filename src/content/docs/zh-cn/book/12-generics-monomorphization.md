@@ -83,8 +83,7 @@ pub fn pick_first[T](a: T, _b: T) -> T {
     return a
 }
 
-@io
-pub fn main() -> i64 {
+fn main() {
     let mut ring = FixedRing[i64, 4].from_fill(0)
     ring.push_overwrite(10)
     ring.push_overwrite(20)
@@ -92,7 +91,6 @@ pub fn main() -> i64 {
     let inferred = pick_first("kova", "rust")
     let explicit = pick_first[u32](7, 9)
     println(f"cap={ring.capacity()} first={inferred} explicit={explicit}")
-    return 0
 }
 ```
 

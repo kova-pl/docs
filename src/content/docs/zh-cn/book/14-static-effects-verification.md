@@ -66,14 +66,17 @@ pub fn scan_chunks(data: []u8, on_byte: @no_alloc @no_suspend fn(u8) -> void) ->
 
 // 第三层：显式声明 I/O 边界的外壳函数（与 @pure 互斥）
 @io
-pub fn main() -> i64 {
-    let frame: [4]u8 = [0x10, 0x20, 0x30, 0x00]
-    let status = verify_xor_checksum(frame[0..4])
+fn report_frame(status: FrameStatus) -> void {
     match status {
         FrameStatus.Valid => println("frame valid"),
         FrameStatus.BadChecksum => println("frame rejected"),
     }
-    return 0
+}
+
+fn main() {
+    let frame: [4]u8 = [0x10, 0x20, 0x30, 0x00]
+    let status = verify_xor_checksum(frame[0..4])
+    report_frame(status)
 }
 ```
 

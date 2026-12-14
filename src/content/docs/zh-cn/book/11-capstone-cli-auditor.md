@@ -376,14 +376,15 @@ fn run_audit() -> Result[i64, AnyError] {
     return Ok(0)
 }
 
-@io
-pub fn main() -> i64 {
+fn main() {
     let code = run_audit() catch err {
         defer err.destroy()
         eprintln(err.format_chain())
-        return 1
+        return
     }
-    return code
+    if code != 0 {
+        eprintln(f"audit breached with status {code}")
+    }
 }
 ```
 

@@ -91,8 +91,7 @@ fn cost_dynamic(item: dyn Measurable) -> i64 {
     return item.byte_cost()
 }
 
-@io
-pub fn main() -> i64 {
+fn main() {
     let p = MetricPacket { id: 1, bytes: 64 }
     let a = AlertEvent { code: 503 }
 
@@ -100,7 +99,6 @@ pub fn main() -> i64 {
     let d1 = cost_dynamic(p)
     let d2 = cost_dynamic(a)
     println(f"static={s} dyn_p={d1} dyn_a={d2} pkt={p:?}")
-    return 0
 }
 ```
 

@@ -194,15 +194,13 @@ fn load_port_for_cli(raw: String, secret_token: String) -> Result[u16, AnyError]
     return Ok(port)
 }
 
-@io
-pub fn main() -> i64 {
+fn main() {
     let port = load_port_for_cli("70000", "sk-live-999") catch err {
         println(err.format_chain())
         err.destroy()
-        return 1
+        return
     }
     println(f"listening on :{port}")
-    return 0
 }
 ```
 
