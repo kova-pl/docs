@@ -1,32 +1,21 @@
 ---
-title: "第 16 章：comptime、@derive 与类型化切面注解"
-description: "理解 Kova 为什么拒绝过程宏黑盒，掌握受控编译期求值与反射、确定性 @derive 配方、@annotation 用户自定义类型化模式、@cfg 条件编译与 @json 线协议配置。"
+title: "第 16 章：编译期求值与 @derive"
+description: "学习如何在编译期用 comptime 提前算出查表和数组长度，用 @derive 自动生成常见方法，以及用 @cfg 和 @json 做条件编译与序列化映射。"
 sidebar:
   label: "16　编译期求值与派生"
   order: 16
 ---
 
-系统编程绕不开代码生成与元编程：序列化、深拷贝、结构相等、二进制布局校验、路由表、跨平台分支——如果全靠手写，样板代码会淹没核心逻辑。但传统语言的元编程方案往往走入两个极端：
+写系统代码时，我们经常希望两类工作能交给编译器帮我们做：
 
-- **C/C++ 预处理器宏**：纯文本替换，无作用域、无类型检查，错误信息面目全非。
-- **Rust 过程宏（Proc-Macro）**：把任意用户编写的动态库加载进编译器进程执行任意代码与 Token 流重写——它带来漫长的二次编译开销、IDE/LSP 补全失效、难以审计的构建期副作用（甚至供应链安全隐患），也让 AI Agent 难以静态推理「这段宏到底展开成了什么」。
+1. **提前把固定查表算好**：不要等到程序启动后再用循环初始化一个固定数组；
+2. **自动生成机械样板代码**：比如给结构体加上相等比较（`Eq`）、打印调试（`Debug`）或 JSON 编解码（`Json`）。
 
-Kova v0.5.0 明确**拒绝黑盒过程宏与任意 Token 流重写**，代之以四块彼此正交、100% 确定性且可缓存的编译期积木：
+在 C/C++ 里这通常靠文本替换宏，在 Rust 里靠编写过程宏（需要额外编译动态库并操作 Token 流）。Kova 选择了更简单、更易读的方案：**用普通的 Kova 语法写 `comptime` 函数，用 `@derive` 自动派生常用能力。**
 
-1. **受控 `comptime` 求值与编译期反射**：在沙箱化的 `ComptimeVM` 内求值纯 Kova 表达式与常量，禁止 I/O 与堆分配逃逸。
-2. **声明式 `@derive` 配方**：由编译器直接生成常见 trait 与底层内存布局见证。
-3. **用户自定义 `@annotation` 类型化模式**：用纯值结构体定义强类型注解 schema，让元数据本身接受完整的类型检查。
-4. **`@cfg` 与 `@json`**：声明式条件编译与零魔法 JSON 线协议映射。
+## 16.1 用 `comptime` 在编译期做计算
 
----
-
-## 16.1 受控 `comptime` 编译期求值
-
-Kova 的 `comptime` 用于在编译期计算常量、查表数组、固定数组长度以及注解参数。它的执行器（`ComptimeVM`）严格受控：
-
-- **纯 Kova 语法**：不需要另学一套宏语言（如 `macro_rules!`），用普通的 `comptime fn` 书写编译期逻辑。
-- **确定性沙箱**：禁止在 `comptime` 中使用 `new` 分配托管内存（报 `E0812`）、禁止调用非 `comptime` 私有函数（报 `E0811`）、禁止循环依赖（报 `E0810`）、禁止非穷尽 `match`（报 `E0846`）。
-- **与类型布局无缝联动**：固定数组 `[N]T` 的长度、查找表以及常量结构体都可直接引用 `comptime fn` 的求值结果。
+只要给一个纯函数加上 `comptime`，你就可以在定义 `const` 常量或定长数组长度时直接调用它：
 
 ```kova
 package example.comptime_demo
@@ -55,18 +44,33 @@ pub fn mask_for(bit: i64) -> u8 {
 }
 ```
 
-### 编译期反射与 `std.meta`
+这里没有单独的宏语法要背——`comptime fn` 写的还是普通 Kova 代码。只不过编译器会在编译阶段沙箱执行它，禁止在里面做 I/O 或堆分配，算出来的结果直接嵌进最终程序里，运行时零开销。
 
-当需要针对类型的字段或枚举变体展开零成本代码时，Kova 提供受控的编译期反射循环（`comptime for`）与 `std.meta`（目前处于 `@experimental` 层级）的线协议描述：
+## 16.2 用 `@derive` 自动生成常见实现
 
-- 字段反射要求显式传入编译期类型参数（缺失时报 `E0915`），遍历严格遵循声明顺序，只暴露公开字段与显式线协议注解。
-- 在开发工具链中，你可以用 `kova inspect wire-shape <package|file.kova|project> --json` 直接导出任何类型的编译期 `WireShape` JSON 契约，用于审计 API 兼容性或驱动跨语言 SDK 生成，而无需运行目标程序。
+对于 `Eq`、`Hash`、`Clone`、`Debug`、`Display`、`Json` 这类规则完全确定的能力，直接用 `@derive(...)` 交给编译器生成：
 
----
+```kova
+@derive(Eq, Hash, Debug)
+pub struct CacheKey {
+    pub tenant: i64,
+    pub path: String,
+}
+```
 
-## 16.2 `@derive`：零样板的确定性配方
+配合 `@json` 注解，还可以直接控制字段在 JSON 里的键名和跳过规则：
 
-`@derive(...)` 只能应用于 `struct` 和 `enum`，且支持重复标注（多行 `@derive` 会自动合并）。如果生成的派生方法与用户手写方法重名，编译器报 `E0825`；若派生依赖递归闭环，报 `E0826`。
+```kova
+@derive(Json)
+pub struct UserProfile {
+    @json(rename: "user_id")
+    pub id: i64,
+    @json(skip_serializing)
+    internal_flag: bool = false,
+}
+```
+
+如果手写了一个和 `@derive` 同名的方法，编译器会报错提示冲突，避免出现“不知道到底用了哪个实现”的歧义。
 
 Kova v0.5.0 支持两大类 `@derive` 配方：
 

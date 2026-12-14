@@ -1,153 +1,150 @@
 ---
-title: 第 10 章：所有权、@unique 与借用视图
-description: 深入理解 Kova 的值语义默认模型、@unique 线性资源、显式 move 转移、ref / ref mut / ref frozen 借用视图，以及无手写生命周期标注的内存安全机制。
+title: 第 10 章：所有权与借用
+description: 从零理解 Kova 的所有权心智模型：值传递与 @unique 线性资源的区别、显式 move、以及 ref / ref mut / ref frozen 借用规则。
 sidebar:
-  label: "10　所有权与借用视图"
+  label: "10　所有权与借用"
   order: 10
 ---
 
-内存安全与开发体验之间的张力，是过去四十年系统语言设计的核心难题：C/C++ 将全部心智负担压给开发者；带全局 GC 的语言牺牲了延迟确定性；Rust 用精细的显式生命周期参数 `'a` 换取编译期安全，但在复杂结构体与跨层重构时带来了较高的标注摩擦。
+**所有权（Ownership）**是 Kova 最核心的设计。它让 Kova 在**没有垃圾回收器（GC）**的前提下保证内存安全，同时又**不需要你手写生命周期参数 `'a`**。
 
-Kova 选择了第四条路：**纯值默认按值传递 + 资源使用 `@unique` 线性所有权 + 作用域借用视图（`ref` / `ref mut` / `ref frozen`）+ 作用域内存管理器**。你不需要在函数签名上书写生命周期参数 `'a` 或复杂的四维参数注解，但依然能获得编译期强制的无悬垂指针、无双重释放与无数据竞争保证。
+这一章我们从最基本的直觉讲起，看看为什么需要所有权、它怎么工作，以及日常写代码时如何用“借用”来避免来回转移数据。
 
-## 两类数据：纯值 vs `@unique` 线性资源
+## 为什么需要所有权？
 
-理解 Kova 所有权体系的第一步，是把程序中的一切数据清晰地分成两类：
+所有程序在运行时都要管理内存。不同语言采取了三种主流方案：
 
-| 维度 | 普通纯值类型（默认） | `@unique` 线性资源类型 |
-| --- | --- | --- |
-| 典型代表 | `i64`, `bool`, `String`, `Point`, `Money`, `Summary` | `Vec[T]`, `HashMap[K, V]`, `Bytes`, `AnyError`, `LocalGcMgr`, 文件句柄 |
-| 传递与赋值语义 | 可按值复制，语义纯粹 | **只移不拷（Move-only）**，任意时刻严格唯一所有者 |
-| 释放义务 | 离开作用域自动失效，无外部资源需清理 | 必须被显式消费（转移给调用方或调用 `destroy(move self)`） |
-| 是否承载资源权限 | **否**（即便字段私有也不承载权限） | **是**（由授权签发方构造，不可通过拷贝伪造） |
+- **C / C++**：由程序员手动申请和释放，一不小心就会忘记释放（内存泄漏）或释放两次（Double Free）。
+- **Go / Java / Python**：运行期由垃圾回收器自动扫描回收，省心，但会带来额外内存开销和不可预测的停顿。
+- **Kova**：把数据分成两类，在编译期确定谁负责释放。
 
-### 为什么普通结构体默认可复制？
+### 两类数据：普通值 vs `@unique` 资源
 
-在业务与系统逻辑中，坐标、配置快照、价格、统计摘要等绝大多数数据结构只是纯粹的数据快照。让它们默认按值传递，可以大幅减少借用检查的噪音；需要保护其数值不变量时，将字段设为私有并通过校验构造器创建即可。
+在 Kova 中，日常遇到的绝大多数结构体（坐标、配置、价格、统计结果）只是**纯数据**：
 
-## `@unique`：编译期强制的线性所有权
+```kova
+struct Point {
+    x: i64,
+    y: i64,
+}
 
-一旦一个结构体拥有堆内存、操作系统句柄、锁令牌、未提交事务或任何“必须且只能释放一次”的外部资源，就应当为其加上公开注解 **`@unique`**：
+let p1 = Point { x: 10, y: 20 }
+let p2 = p1   // 按值复制一份，p1 和 p2 各自独立，互不影响
+println(f"{p1.x}, {p2.x}")
+```
+
+`Point` 里面只有两个整数，复制一份既便宜又安全，函数结束时随着栈帧自动消失。
+
+但有些东西**不能随便复制两份**——比如一段刚从堆上申请的动态数组 `Vec[u8]`，或者一个打开的操作系统文件描述符。如果允许随意复制变量，两个变量在离开函数时各释放一次同一块堆内存，程序就会立刻崩溃。
+
+对于这类“拥有外部资源、必须且只能释放一次”的类型，Kova 要求在定义时加上 **`@unique`** 注解：
 
 ```kova
 @unique
 pub struct FileHandle {
     fd: i32,
 }
-
-impl FileHandle {
-    pub fn close(move self) -> void {
-        let FileHandle { fd } = move self
-        // 将 fd 交还操作系统
-        os_close(fd)
-    }
-}
 ```
 
-`@unique` 类型受到编译器三项铁律约束：
+标记了 `@unique` 的类型（标准库里的 `Vec`、`HashMap`、`Bytes` 都是如此）遵守一条简单规则：**任意时刻，每个资源只能有一个所有者。**
 
-1. **禁止隐式复制**：把一个 `@unique` 值赋给另一个变量或传入接收所有权的函数后，原绑定立即失效；再次使用原绑定会被编译器拒绝（Use-after-move 错误）。
-2. **所有权传递显式可见**：接收或转移线性资源使用 `move` 关键字，读代码时一眼就能看到所有权在哪里交接。
-3. **禁止静默丢弃**：一个尚未移走的 `@unique` 局部变量不能在函数结束时无声无息地消失，必须通过 `return`、传入消费函数或调用 `destroy(move self)` 终结其生命周期。
+## 所有权转移：`move`
 
-> **结构体包含 `@unique` 字段时的传染性**：如果外层结构体持有某个 `@unique` 字段（例如 `struct BufferPool { items: Vec[u8] }`），外层结构体同样是资源拥有者，应当声明为 `@unique` 并提供对应的 `destroy(move self)` 清理其内部字段。
-
-## 显式 `move` 与可变变量重初始化
-
-Kova 鼓励在转移所有权的关键点显式书写 `move`：
+当把一个 `@unique` 变量交给另一个变量或函数时，所有权发生转移（`move`），原来的变量随即失效：
 
 ```kova
 import std.collections.{Vec}
 
-@unique
-struct Job {
-    id: i64,
-    payload: Vec[u8],
+fn take_ownership(move v: Vec[i64]) -> void {
+    println(f"长度是: {v.len()}")
+    v.destroy()
 }
 
-impl Job {
-    pub fn destroy(move self) -> void {
-        self.payload.destroy()
-    }
-}
+@io
+pub fn main() -> i64 {
+    let mut nums = Vec[i64].new()
+    nums.push(1)
+    nums.push(2)
 
-fn enqueue(mut queue: Vec[Job], move job: Job) -> Vec[Job] {
-    queue.push(move job)
-    return move queue
+    // 把 nums 的所有权转移给 take_ownership
+    take_ownership(move nums)
+
+    // 下面这行如果取消注释，编译器会直接报错：
+    // println(f"{nums.len()}")  // 错误：nums 已经在上面被 move 走了！
+    return 0
 }
 ```
 
-如果一个**可变绑定**（`let mut`）的值被 `move` 走了，原绑定进入“未初始化”状态，此时不能读取它，但允许重新赋予一个新值让其恢复有效：
+看，这就是 Kova 防住“悬垂指针”和“重复释放”的方式：
+
+1. 一旦 `nums` 被 `move` 走，编译器立刻把 `nums` 标记为已失效，之后再读它直接编译不通过；
+2. 接手所有权的 `take_ownership` 必须负责消费它（比如调用 `v.destroy()` 释放，或者通过 `return move v` 再交出去）。如果一个 `@unique` 变量既没被 `move` 走、也没调用 `destroy()` 就走到了函数结尾，编译器同样会报错提醒你，不让你偷偷漏掉清理。
+
+如果一个 `let mut` 变量被 `move` 走了，你之后还可以给它赋一个新值让它重新生效：
 
 ```kova
-let mut current = OrderNode { id: 2, amount: 30 }
-let transferred = move current
-// 此时读取 `current` 是编译错误
+let mut buf = Vec[u8].new()
+take_ownership(move buf)
 
-// 重新初始化后可继续使用
-current = OrderNode { id: 3, amount: 40 }
-assert_eq(current.amount, 40)
+buf = Vec[u8].new()   // 重新赋值后，buf 又是一个全新的有效对象
+defer buf.destroy()
 ```
 
-在析构方法内部，拆解 `@unique` 结构体自身以取出底层原始字段时，使用**解构移动**：
+## 引用与借用：`ref` 和 `ref mut`
+
+如果每次只是想**看一眼**或者**改一下**一个 `@unique` 容器，都要把它 `move` 进函数再 `return move` 出来，代码写起来会非常啰嗦：
 
 ```kova
-pub fn destroy(move self) -> void {
-    let LocalGcMgr { handle } = move self
-    unsafe { keel_local_gc_destroy(handle) }
+// 太麻烦了：只为了查一下长度，还得把所有权接进来再还回去
+fn get_len(move v: Vec[i64]) -> (i64, Vec[i64]) {
+    let n = v.len()
+    return (n, move v)
 }
 ```
 
-这一行把 `self` 的唯一所有权彻底拆解为局部变量 `handle`，编译器据此证明 `self` 已被完全消费、不会再有任何残留资源泄漏。
+就像现实中把书**借**给朋友看，而不是把书**送**给朋友一样，Kova 提供了**借用视图（Borrowing）**，让你在函数调用期间临时借用对象，而不交出所有权：
 
-## 三种借用视图：`ref`、`ref mut`、`ref frozen`
+- **`ref T`**：只读借用——只能读取，不能修改，也不能销毁。
+- **`ref mut T`**：可变借用——可以在函数里直接修改原对象，但不能把它整个替换或销毁。
 
-如果每次观察对象都要转移所有权再传回来，代码会非常繁琐。Kova 提供三种清晰、无生命周期参数的借用引用类型，用于在调用作用域内安全地访问对象：
-
-| 语法 | 权限 | 别名规则 | 典型场景 |
-| --- | --- | --- | --- |
-| `ref T` | 共享只读借用 | 允许同时存在多个只读借用 | 查询、检查、序列化、读取结构体字段 |
-| `ref mut T` | 独占可变借用 | 同一时刻至多存在一个，且与所有只读借用互斥 | 原地修改数据结构、写入缓冲区 |
-| `ref frozen T` | 深度不可变冻结视图 | 传递性不可变（跨所有嵌套字段与索引） | 跨并发任务共享只读快照、冻结岛（Frozen Island）读取 |
-
-函数签名示例：
+用借用改写上面的例子，代码一下子清爽了：
 
 ```kova
-fn inspect(a: ref Config, b: ref mut Metrics, snapshot: ref frozen RouteTable) -> i64 {
-    b.queries += 1
-    return a.timeout_ms + snapshot.version
+fn print_len(v: ref Vec[i64]) -> void {
+    println(f"长度是: {v.len()}")
+}
+
+fn append_zero(v: ref mut Vec[i64]) -> void {
+    v.push(0)
+}
+
+@io
+pub fn main() -> i64 {
+    let mut nums = Vec[i64].new()
+    defer nums.destroy()
+
+    append_zero(mut nums)  // 临时借出修改权
+    print_len(nums)        // 临时借出只读权
+    // nums 依然属于 main，最后由 defer nums.destroy() 统一释放
+    return 0
 }
 ```
 
-### 视点适应（Viewpoint Adaptation）与 `ref frozen` 保护
+### 借用的黄金法则：多读或单写
 
-`ref frozen T` 提供的不仅仅是“顶层字段不能赋值”，而是**传递性的深度只读与防抽离保证**：
+为了在编译期消灭数据竞争和迭代器失效问题，Kova 对借用强制执行一条很容易记住的规则（和 Rust 完全一致）：
 
-- 通过 `ref frozen Outer` 访问到的任何嵌套字段 `value.inner`、解引用 `(*value).child`、数组/切片元素 `value.items[0]` 或枚举载荷，全部自动继承 `frozen` 只读视点；
-- 编译器会拒绝任何试图从 `ref frozen` 视图中偷走内部 `@unique` 资源所有权或升级为可变引用的操作（报 **`E0902`**）。
+> **同一时间，对同一个对象，要么可以有任意多个只读借用（`ref`），要么只能有一个独占可变借用（`ref mut`）——两者不能同时存在。**
 
-这使得多个并发任务可以零拷贝、零锁竞争地同时读取同一份冻结数据结构（例如路由表、配置树、AST 快照），而无需担心任何一方在后台偷偷篡改或释放内部节点。
+举个最常见的例子：当你正在拿着一个集合的只读切片（借用）遍历它时，不能同时调用 `nums.push(...)` 去修改和扩容这个集合——因为扩容可能会重新分配底层内存，让手里的切片指向失效的地址。编译器会在编译阶段直接拦住这种写法。
 
-### Kova 永久负不变量 #3：拒绝手写四维参数注解
+## 跨任务只读共享：`ref frozen`
 
-在设计静态分析系统时，一些研究型语言曾尝试让程序员在每个函数参数上手动标注多维别名/效应/区域标签。Kova 永久禁止这类繁琐的**手写四维参数注解**：
+当你把一份数据并发交给多个任务同时读取时，仅仅顶层只读还不够，我们希望确保里面的所有嵌套字段也绝对不会被任何地方修改。这时可以使用 **`ref frozen T`**（深度不可变冻结视图）。它和 `std.mem` 中的冻结岛配合，适合高并发读取配置表、路由表等场景，我们会在第 12 章与第 14 章进一步看到它的用法。
 
-- 开发者只需书写自然的类型、所有权修饰（`ref` / `ref mut` / `ref frozen` / `move`）和能力签名；
-- 编译器内部的静态分析器（CPA / 区域与别名分析）会自动推导所需的精细属性，保证公共接口永远简洁易读。
+## 小结
 
-## 非复制元素的容器访问纪律
-
-当容器（例如 `Vec[T]` 或 `HashMap[K, V]`）存储的是 `@unique` 资源类型 `T` 时，Kova 标准库严格执行统一的所有权访问纪律，**绝不隐式拷出元素**：
-
-| 想要做的事 | 规范操作 | 所有权结果 |
-| --- | --- | --- |
-| 只读查看 | `get(...)` / `as_slice()` | 借用（容器保留所有权） |
-| 原地修改 | `get_mut(...)` / `as_mut_slice()` | 独占可变借用（容器保留所有权） |
-| 移出所有权 | `take(...)` / `pop()` / `swap_remove(...)` | **转移所有权**给调用方（`swap_remove` 允许 O(1) 调整顺序） |
-| 原地替换 | `replace(idx, move new_val)` | 容器接管 `new_val`，**返回旧所有者**给调用方清理 |
-
-一旦借用了容器的切片或元素引用，必须在对该容器执行扩容、插入、删除或 `destroy()` 之前结束借用。
-
----
-
-理解了“谁拥有资源”之后，下一个同样重要的问题是：**当控制流在成功、失败、提前返回与异常取消之间穿梭时，资源如何被万无一失地清理？** 这正是第 11 章的主题。
+- 普通类型默认按值复制；拥有外部资源（堆内存、句柄等）的类型用 `@unique` 标记，任意时刻只有一个所有者。
+- 使用 `move` 显式转移 `@unique` 所有权；转移后原变量不可再使用。
+- 只需要读取或原地修改时，使用 `ref` 和 `ref mut` 借用，遵守“多读或单写”规则。
+- 没有手写生命周期参数 `'a`——借用只在当前调用作用域内有效，需要长期共享的数据交给所有权转移或下一章要介绍的作用域内存管理器。

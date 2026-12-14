@@ -1,39 +1,25 @@
 ---
-title: 第 12 章：内存管理器与标准容器契约
-description: "深入理解 Kova 的分层内存模型、ArenaMgr 与 with (mem: ...) 作用域分配、std.alloc 底层分配器，以及 v0.5.0 统一的容器容量、零分配构造与 CapacityRejected[T] 所有权归还契约。"
+title: 第 12 章：内存管理器与标准容器
+description: 学习如何在 Kova 中按场景选择栈内联容器、标准堆容器与 Arena 作用域内存管理器，以及为什么失败的插入绝不丢弃你的 @unique 数据。
 sidebar:
   label: "12　内存管理器与容器"
   order: 12
 ---
 
-性能高度可预测的系统软件，通常不会把所有对象都塞进同一个全局堆分配器里。HTTP 请求生命周期的临时 AST、游戏引擎单帧的粒子缓冲、高频撮合引擎的订单池、严格禁止动态分配的嵌入式热路径——它们对内存分配的延迟、碎片和上限有着完全不同的要求。
+前面两章我们讨论了单个 `@unique` 对象的所有权和释放。但在真实程序里，我们往往要面对两种不同的内存需求：
 
-Kova 将内存管理拆分为清晰的三层，并用一套全标准库统一的容器契约把它们无缝粘合在一起。
+- **成批短生命周期对象**：比如处理一次 HTTP 请求时要创建几十个临时节点，逐个 `destroy()` 太繁琐，最好在请求结束时**一次性整块释放**；
+- **不能任意分配的热路径**：比如嵌入式或高频循环里，根本不想触发全局堆分配，希望数据直接待在栈上或预先留好的容量里。
 
-## Kova 的三层内存模型
+Kova 把内存组织成三层，并且让同一套容器代码能无缝切换底层策略：
 
-```text
-┌──────────────────────────────────────────────────────────┐
-│ 第 1 层：栈与内联定长存储（零堆分配，@no_alloc 友好）        │
-│   [N]T, ArrayVec[T, const N: usize], SmallVec[T, N]      │
-├──────────────────────────────────────────────────────────┤
-│ 第 2 层：作用域内存管理器（std.mem，Tier 1 / 部分实验）      │
-│   ArenaMgr, BudgetArenaMgr, QuotaArenaMgr, PoolMgr,      │
-│   GenPool64Mgr, PolicyMgr, LocalGcMgr (@experimental)    │
-├──────────────────────────────────────────────────────────┤
-│ 第 3 层：底层字节分配器（std.alloc，@experimental）         │
-│   Allocator trait, Layout, FixedBufferAllocator,         │
-│   SystemAllocator, FaultInjectAllocator                  │
-└──────────────────────────────────────────────────────────┘
-```
+1. **栈与定长存储**：`[N]T`、`ArrayVec[T, N]`、`SmallVec[T, N]`（零堆分配）
+2. **作用域内存管理器（`std.mem`）**：`ArenaMgr`、`PoolMgr` 等（批量申请、统一回收）
+3. **标准堆容器（`std.collections`）**：`Vec`、`HashMap`、`Bytes` 等（默认按需增长）
 
-默认情况下，普通容器（如 `Vec[T].new()`）按需向全局堆增长；但你可以随时将它们切换到显式内存管理器或纯栈内联存储，而无需重写核心业务逻辑。
+## 用 `ArenaMgr` 一次释放整批临时对象
 
-## 作用域内存管理器：`std.mem` 与 `with (mem: ...)`
-
-在服务端请求处理、编译器 Pass 或批量解析任务中，最常见且最高效的模式是**区域分配（Arena Allocation）**：请求进来时创建一个 `ArenaMgr`，请求期间的所有临时分配通过指针递增（Bump Allocation）以 $O(1)$ 完成，请求结束时通过 `defer arena.destroy()` 一次性释放整块内存。
-
-### 使用 `ArenaMgr` 与 `with (mem: arena)`
+在服务端请求处理或文本解析场景中，最顺手的模式是 **Arena（区域分配）**：请求开始时向操作系统要一块预算空间，中间产生的所有临时节点顺着指针往下分配，请求结束时 `defer arena.destroy()` 整块收回：
 
 ```kova
 import std.mem.{ArenaMgr}
@@ -44,70 +30,37 @@ struct OrderNode {
 }
 
 fn handle_request(fee: i64) -> i64 {
-    // 创建一个预算为 64 KiB 的作用域 Arena
+    // 创建一个最多使用 64 KiB 的临时内存区
     let req_arena = ArenaMgr.new(64 * 1024)
     defer req_arena.destroy()
 
-    // 在词法作用域内绑定当前内存上下文
+    // 在 with 块内用 `new` 分配的对象，全部归属于 req_arena
     let total = with (mem: req_arena) {
         let node = new OrderNode { id: 1, amount: 150 }
-        assert_eq(req_arena.live(), 1)
         node.amount + fee
     }
 
-    // 离开 with 块且函数返回时，defer req_arena.destroy() 一次性回收全部 Arena 内存
+    // 函数结束时，defer req_arena.destroy() 一次性回收整个 Arena
     return total
 }
 ```
 
-几个需要牢记的关键点：
-
-- **`ArenaMgr.new(budget)`**：按字节预算创建 Arena 管理器（若希望在创建失败时捕获而非中止，使用 `ArenaMgr.try_create(budget) -> Option[ArenaMgr]`）。
-- **`new T { ... }`**：在当前 `with (mem: ...)` 绑定的内存管理器中分配托管对象。
-- **可观测指标**：`req_arena.used()` 返回已用字节数，`req_arena.live()` 返回活跃对象数，`req_arena.limit_bytes()` 返回预算上限。
-- **逃逸安全检查**：编译器静态跟踪 Arena 分配的来源；如果试图把依赖该 Arena 底层缓冲区的对象或容器不当逃逸出 `ArenaMgr` 的生命周期，编译器会拒绝（例如 Arena 逃逸检查 `E0905`）。
-
-### 为容器显式注入管理器：`*_in(mgr)`
-
-对于需要绑定到特定内存管理器的动态容器，标准库提供 `new_in(mgr)` 和 `with_capacity_in(cap, mgr)` 构造器：
+如果不仅自己创建对象，还希望 `Vec` 等容器也从这个 Arena 里拿内存，只需调用带 `_in` 后缀的构造器：
 
 ```kova
 let mut scratch = Vec[i64].with_capacity_in(256, req_arena)
 defer scratch.destroy()
 ```
 
-调用方只需确保 `mgr` 的生命周期严格覆盖 `scratch`（通常按顺序写 `let mgr = ...; defer mgr.destroy(); let mut scratch = Vec.new_in(mgr); defer scratch.destroy()`——LIFO 顺序会自动保证先销毁容器再销毁管理器）。
+因为 `req_arena` 先创建、`scratch` 后创建，`defer` 的后进先出顺序会自动保证先销毁 `scratch`，再销毁 `req_arena`。除了 `ArenaMgr`，`std.mem` 还提供限制硬配额的 `BudgetArenaMgr` 和固定大小对象池 `PoolMgr`。
 
-### `std.mem` 中的其他管理器一览
+如果你连堆分配都不想要，可以在热路径上改用栈上固定容量的 `ArrayVec[T, const N: usize]`，或者使用 `std.alloc`（`@experimental`）里的 `FixedBufferAllocator`。
 
-| 管理器 | 适用场景 |
-| --- | --- |
-| `ArenaMgr` | 请求级/帧级临时数据，极速顺序分配，结束时整块释放 |
-| `BudgetArenaMgr` / `QuotaArenaMgr` | 带严格硬预算/配额约束的多租户或反 DoS 解析场景 |
-| `PoolMgr` / `GenPool64Mgr` | 固定大小高频复用对象池（`GenPool64Mgr` 带 64 位代际校验防悬垂引用） |
-| `PolicyMgr` | 按策略统一路由或审计分配行为 |
-| `LocalGcMgr`（`@experimental`） | 单所有者隔离岛（Island）内的图结构局部回收，只在岛静默时局部触发，无全局 STW |
+## 为什么 `Arena` 里的指针不能偷跑出去？
 
-## 底层字节分配器：`std.alloc`（`@experimental`）
+因为 `req_arena` 在函数末尾会被整块销毁，如果你试图把分配在 `req_arena` 里的对象引用返回给函数外部，就会产生悬垂指针。编译器会静态检查分配来源，一旦发现借用或容器逃逸出所属 Arena 的作用域，就会在编译阶段直接报错拦住。
 
-如果你正在实现自定义数据结构，或在严格的 `@no_alloc` 环境中需要一块受控的栈上原始字节池，`std.alloc` 提供了三个正交的底层 `Allocator` 实现（使用前须在 `mod.kova` 中加入 `allow_experimental = ["std.alloc"]`）：
-
-- **`FixedBufferAllocator`**：内置固定大小字节缓冲区（`[512]u8`），所有方法均标注 `@no_alloc`，支持 `reset()` 一键复原，适合严禁触碰堆的热路径。
-- **`SystemAllocator`**：直接封装宿主系统分配器并记录 `live_bytes()`，兼容 ASan/TSan 检测。
-- **`FaultInjectAllocator`**：在指定分配次数后确定性地返回 `Err(AllocErr.OutOfMemory)`，专门用于在单元测试中验证你的 OOM 恢复路径是否真正做到了零泄漏。
-
-```kova
-import std.alloc.{FixedBufferAllocator, Layout}
-
-@no_alloc
-fn scratch_demo() -> i64 {
-    let mut alloc = FixedBufferAllocator.new()
-    let layout = Layout.new(64, 8)
-    let offset = alloc.alloc(layout) catch { return -1 }
-    alloc.reset()
-    return offset
-}
-```
+---
 
 ## v0.5.0 统一容器容量与所有权契约
 
