@@ -1,16 +1,16 @@
 ---
 title: Kova 语言程序设计
-description: Kova v0.5.0 中文手册，从安装工具链到编写和验证第一个 Kova 程序。
+description: Kova v0.5.1 中文手册，从安装工具链到编写和验证第一个 Kova 程序。
 template: splash
 hero:
-  tagline: Kova 是一门为 AI 智能体设计的实验性系统编程语言。设计目标是让代码易于验证、编译更快，并在没有全局 GC 的情况下保持延迟稳定。
+  tagline: Kova 是一门为 AI 智能体与系统工程设计的现代编程语言。设计目标是让代码易于静态验证、编译极速，并在没有全局 GC 的情况下保持延迟稳定。
   actions:
     - text: 开始阅读
-      link: ./getting-started/01-why-kova/
+      link: ./start/01-why-kova/
     - text: 快速导览
-      link: ./getting-started/03-guided-tour/
+      link: ./start/03-tour/
     - text: 标准库参考
-      link: ./stdlib/00-overview/
+      link: ./stdlib/01-overview-and-query/
 ---
 
 import Contents from '../../../components/Contents.astro';
@@ -19,7 +19,7 @@ import Contents from '../../../components/Contents.astro';
 
 ## 运行第一个项目
 
-[安装工具链](./getting-started/02-installation/) 后，在终端中创建、检查并运行项目。
+[安装工具链](./start/02-quickstart/) 后，在终端中创建、检查并运行项目。
 
 ```bash
 kova --version
@@ -29,4 +29,4 @@ kova check
 kova run
 ```
 
-本书对应实验版本 v0.5.0，语法和标准库接口可能随版本变化。
+本书对应 Kova v0.5.1+，语法与标准库接口以实时 `kova query` 为准。
