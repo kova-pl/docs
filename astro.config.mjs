@@ -9,7 +9,6 @@ const kovaGrammar = JSON.parse(
 const kovaShikiLang = {
   ...kovaGrammar,
   name: 'kova',
-  aliases: ['keel'],
 };
 
 const cnamePath = new URL('./public/CNAME', import.meta.url);
@@ -31,7 +30,7 @@ export default defineConfig({
         'zh-CN': 'Kova 语言程序设计',
       },
       description:
-        'Official documentation for the Kova v0.5.0 systems programming language — explicit, deterministic, native-fast.',
+        'Official documentation for the Kova v0.5.1 systems programming language — explicit, deterministic, native-fast.',
       logo: {
         src: './src/assets/kova-logo.svg',
         alt: 'Kova',
@@ -72,39 +71,40 @@ export default defineConfig({
       sidebar: [
         {
           label: 'Part I · Getting Started',
-          translations: { 'zh-CN': '起步' },
-          autogenerate: { directory: 'getting-started' },
+          translations: { 'zh-CN': 'Part I · 认识 Kova' },
+          autogenerate: { directory: 'start' },
         },
         {
           label: 'Part II · Core Language',
-          translations: { 'zh-CN': '语言核心' },
-          autogenerate: { directory: 'core' },
+          translations: { 'zh-CN': 'Part II · 语言核心与抽象' },
+          autogenerate: { directory: 'language' },
         },
         {
           label: 'Part III · Memory & Errors',
-          translations: { 'zh-CN': '内存、所有权与错误' },
+          translations: { 'zh-CN': 'Part III · 内存、所有权与错误处理' },
           autogenerate: { directory: 'memory' },
         },
         {
           label: 'Part IV · Concurrency & Systems',
-          translations: { 'zh-CN': '并发与系统编程' },
-          autogenerate: { directory: 'concurrency' },
+          translations: { 'zh-CN': 'Part IV · 并发、静态效应与系统底层' },
+          autogenerate: { directory: 'systems' },
         },
         {
-          label: 'Part V · Toolchain & Agents',
-          translations: { 'zh-CN': '工具链与智能体工程' },
-          autogenerate: { directory: 'toolchain' },
+          label: 'Part V · Toolchain, Agents & UI',
+          translations: { 'zh-CN': 'Part V · 极速工具链、Agent 工程与原生 UI' },
+          autogenerate: { directory: 'engineering' },
         },
         {
-          label: 'Part VI · Reference Appendices',
-          translations: { 'zh-CN': '参考附录' },
-          autogenerate: { directory: 'reference' },
-        },
-        {
-          label: 'Standard Library Reference',
-          translations: { 'zh-CN': '标准库参考 (std / x)' },
+          label: 'Part VI · Standard Library',
+          translations: { 'zh-CN': 'Part VI · 标准库领域指南' },
           collapsed: false,
           autogenerate: { directory: 'stdlib' },
+        },
+        {
+          label: 'Part VI · Reference',
+          translations: { 'zh-CN': 'Part VI · 速查参考' },
+          collapsed: false,
+          autogenerate: { directory: 'reference' },
         },
       ],
     }),

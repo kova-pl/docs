@@ -2,12 +2,11 @@
 import { getCollection } from 'astro:content';
 const zh = Astro.locals.starlightRoute.lang === 'zh-CN';
 const parts = [
-  ['getting-started', '起步', 'Getting started'],
-  ['core', '语言核心', 'Core language'],
-  ['memory', '内存、所有权与错误', 'Memory and errors'],
-  ['concurrency', '并发与系统编程', 'Concurrency and systems'],
-  ['toolchain', '工具链与智能体工程', 'Toolchain and agents'],
-  ['reference', '参考附录', 'Reference'],
+  ['start', '认识 Kova', 'Getting Started'],
+  ['language', '语言核心与抽象', 'Core Language'],
+  ['memory', '内存、所有权与错误处理', 'Memory & Errors'],
+  ['systems', '并发、静态效应与系统底层', 'Concurrency & Systems'],
+  ['engineering', '极速工具链、Agent 工程与原生 UI', 'Toolchain, Agents & UI'],
 ];
 const chapters = (await getCollection('docs', ({ data }) => !data.draft))
   .sort((a, b) => a.data.sidebar.order - b.data.sidebar.order);
@@ -19,7 +18,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   <div class="parts">
     {parts.map(([dir, cn, en], i) => (
       <section>
-        <h3><span>{['I','II','III','IV','V','VI'][i]}</span>{zh ? cn : en}</h3>
+        <h3><span>{['I','II','III','IV','V'][i]}</span>{zh ? cn : en}</h3>
         {chapters.filter(({ id }) => id.startsWith('zh-cn/' + dir + '/')).map(({ id, data }) => (
           <a lang="zh-CN" href={base + '/' + id + '/'}>{data.sidebar.label ?? data.title}</a>
         ))}
@@ -27,11 +26,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     ))}
   </div>
   <section class="stdlib-section">
-    <h3><span>STD</span>{zh ? '标准库参考 (std / x)' : 'Standard Library Reference (std / x)'}</h3>
+    <h3><span>VI</span>{zh ? '标准库领域指南与速查参考 (std / x / reference)' : 'Standard Library & Reference (std / x / reference)'}</h3>
     <div class="stdlib-grid">
-      {chapters.filter(({ id }) => id.startsWith('zh-cn/stdlib/')).map(({ id, data }) => (
-        <a lang="zh-CN" href={base + '/' + id + '/'}>{data.sidebar.label ?? data.title}</a>
-      ))}
+      {chapters
+        .filter(({ id }) => id.startsWith('zh-cn/stdlib/') || id.startsWith('zh-cn/reference/'))
+        .map(({ id, data }) => (
+          <a lang="zh-CN" href={base + '/' + id + '/'}>{data.sidebar.label ?? data.title}</a>
+        ))}
     </div>
   </section>
 </nav>
