@@ -32,7 +32,12 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_*.py'
 
       - name: Check Kova snippets and API drift
-        run: python3 scripts/check_kova_snippets.py
+        run: |
+          # kova-pl/docs runners do not pre-install kova, so the Python checker is the default.
+          python3 scripts/check_kova_snippets.py
+          if [ -n "${KOVA_BIN:-}" ] || command -v kova >/dev/null 2>&1; then
+            python3 scripts/check_kova_snippets.py --kova-check
+          fi
 
       - name: Build documentation
         shell: bash
