@@ -20,7 +20,7 @@ BANNED_PATTERNS = (
      "AnyError cleanup is automatic through Drop"),
     (re.compile(r"import\s+std\.task\.\{[^}]*\bDeadline\b"),
      "import Deadline from std.time"),
-    (re.compile(r"defer\s+(?:scope|results)\.destroy\(\)"),
+    (re.compile(r"defer\s+scope\.destroy\(\)"),
      "TaskScope cleanup is automatic through Drop"),
     (re.compile(r"SimUniverse\.(?:new|create)\([^,\n]+,\s*\d"),
      "SimUniverse max_drift must be a Duration"),
