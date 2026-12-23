@@ -67,16 +67,17 @@ fn open_pair(fail_second: bool) -> Result[ChannelPair, AnyError] {
 
 ---
 
-## 2. `destroy(move self)` 清理契约
+## 2. 所有权与 `Drop` 清理契约
 
-Kova 标准库中所有持有堆外资源、OS 句柄或 Arena 后端的对象，都统一暴露 `destroy(move self)`（或值语义容器的 `drop`）作为唯一清理入口：
+Kova 标准库中持有资源的 `@unique` 类型通过 `impl Drop` 在作用域退出时自动清理。需要提前结束生命周期时，仍可调用消费式 `destroy(move self)` 或 `close(move self)`：
 
 - `ArenaMgr.destroy(self) -> void`
-- `AnyError.destroy(move self) -> void`
-- `TaskScope.destroy(self) -> void`
+- `AnyError`：`@unique` + `impl Drop`
+- `TaskScope`：`@unique` + `impl Drop`
+- `Channel`：由拥有者消费式 `close(move self)` / `destroy(move self)`
 - `ByteBoundedChannel.destroy(self) -> void`
 
-将 `destroy` 与 `defer` 紧邻资源创建处成对编写，是 Kova 中最标准的资源安全习惯：
+对于仍由调用方负责的资源，将 `destroy` 与 `defer` 紧邻资源创建处成对编写。`@unique` 类型则由编译器根据所有权在作用域退出时调用 `Drop`：
 
 ```kova
 import std.collections.{Vec}

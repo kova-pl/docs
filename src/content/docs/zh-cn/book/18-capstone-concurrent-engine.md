@@ -177,9 +177,8 @@ pub fn run_engine(
     }
 
     // 边界一次性设定绝对单调截止时间，贯穿整个 TaskScope
-    let deadline = Deadline.after(Duration.from_ms(budget_ms))
+    let deadline = Deadline.after(Duration.from_millis(budget_ms))
     let scope = TaskScope.new(mgr, deadline)
-    defer scope.destroy()
 
     let mut w: usize = 0
     while w < workers {
@@ -356,7 +355,7 @@ kova lint --preset=agent --format=agent src/engine.kova
 ```text
 run_engine 栈帧退出时（LIFO 逆序销毁）:
   1. frame_buf 自动 drop            ◀── 先释放 @unique 结果切片缓冲
-  2. defer scope.destroy()          ◀── 取消并排干全部仍在飞的 Worker
+  2. `TaskScope` 的 `Drop` 实现          ◀── 作用域退出时取消并排干全部仍在飞的 Worker
   3. defer active_workers.destroy() ◀── 所有 Worker 已退出，安全销毁 Mutex
   4. defer out_ch.destroy()         ◀── 销毁输出通道
   5. defer in_ch.destroy()          ◀── 销毁输入通道

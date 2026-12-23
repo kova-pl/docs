@@ -74,7 +74,7 @@ fn authenticate(token: String) -> Result[void, AnyError] {
 - `err.frames()`：返回 `ErrorFrames` 迭代器，逐帧产出包含 `code`、`message`、`site_id` 和 `depth` 的 `ErrorFrame`；
 - `err.format_chain()` / `err.format_json()`：直接输出人类可读链式文本或结构化 JSON。
 
-记住，当 `AnyError` 不再继续向上传递且未被消费时，应通过 `defer err.destroy()` 释放其底层冷错误包。
+`AnyError` 标记为 `@unique` 并实现 `Drop`。当它离开作用域且没有被 `move` 消费时，编译器会自动释放底层冷错误包，无需手写 `defer`。
 
 ---
 

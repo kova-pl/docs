@@ -26,9 +26,9 @@ sidebar:
 ```kova
 import std.mem.{ArenaMgr}
 import std.net.{TcpListener, TcpStream}
-import std.task.{TaskMgr, TaskScope, Deadline}
+import std.task.{TaskMgr, TaskScope}
+import std.time.{Deadline, Duration}
 import std.tls.{TlsServerConfig, SharedTlsServerConfig, TlsStream, TlsErr}
-import std.time.{Duration}
 import std.err.{AnyError}
 
 fn handle_client(
@@ -71,7 +71,6 @@ fn run_proxy(listen_addr: String, cert_path: String, key_path: String) -> Result
 
     let limit = Deadline.after(Duration.from_secs(60))
     let scope = TaskScope.new(mgr, limit)
-    defer scope.destroy()
 
     let _ = listen_addr
     let _ = scope.join()

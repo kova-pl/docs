@@ -15,11 +15,11 @@ sidebar:
 在 Kova 中，并发任务不允许脱离父作用域“野蛮逃逸”。所有子任务都必须归属于某个 `TaskMgr` 或带有边界的 `TaskScope`：
 
 - **`TaskMgr`**：管理底层工作线程池与任务调度器（`TaskMgr.new(workers)` 或 `TaskMgr.isolated(workers, max_tasks)`），使用 `defer tasks.destroy()` 回收。
-- **`TaskScope`**：绑定 `TaskMgr` 与截止时间 `Deadline`，确保离开作用域前所有子任务要么完成、要么被取消并排空（`join()` / `cancel()` / `destroy()`）。
+- **`TaskScope`**：绑定 `TaskMgr` 与截止时间 `Deadline`。它是 `@unique` 类型并实现 `Drop`，离开作用域时自动确保所有子任务完成、取消并排空。需要提前结束时可调用消费式 `destroy()`。
 
 ```kova
-import std.task.{TaskMgr, TaskScope, Deadline}
-import std.time.{Duration}
+import std.task.{TaskMgr, TaskScope}
+import std.time.{Deadline, Duration}
 
 fn run_workers() -> i64 {
     let mgr = TaskMgr.new(2)
@@ -27,7 +27,6 @@ fn run_workers() -> i64 {
 
     let limit = Deadline.after(Duration.from_millis(500))
     let scope = TaskScope.new(mgr, limit)
-    defer scope.destroy()
 
     let _ = scope.spawn(|| -> void {
         // 子任务逻辑

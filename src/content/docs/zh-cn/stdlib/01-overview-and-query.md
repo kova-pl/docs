@@ -68,8 +68,8 @@ kova std std.collections --compact
 ```
 
 :::tip[从 `cleanup` 字段判断资源释放方式]
-- 若 `cleanup` 为 `defer .drop()`，表示该类型支持标准的 `.drop()` 清理（如 `Vec`、`AnyError`、`BufFileReader`、`JsonBuilder`）。
-- 若 `cleanup` 为 `defer .destroy() (no using let)`，表示该类型是受控生命周期的管理器或句柄（如 `ArenaMgr`、`TaskScope`、`ByteBoundedChannel`、`SharedTlsClientConfig`），**必须**显式使用 `defer obj.destroy()` 或消费式销毁方法，且不可使用 `using let`。
+- 若类型标记为 `@unique` 并实现 `Drop`，表示编译器会在所有权离开作用域时自动清理（如 `AnyError` 与 `TaskScope`）。
+- 对于没有 `Drop` 的受控句柄，文档会明确要求使用 `defer obj.destroy()` 或消费式销毁方法。查询结果中的 `cleanup` 字段应以当前标准库源码为准。
 :::
 
 除了 `kova query`，工具链还提供以下命令辅助查阅：

@@ -25,7 +25,7 @@ sidebar:
 `std.err`（`stable`）将错误码、人类可读消息、调用点栈帧与上下文包装统一为低热路径开销的接口：
 
 - **`ErrorDisplay` trait**：`error_code(self) -> String`、`error_message(self) -> String`。
-- **`AnyError`**：类型擦除的动态错误容器（需 `defer err.drop()`）。
+- **`AnyError`**：带 `@unique` 与 `Drop` 的类型擦除动态错误容器，离开作用域时自动释放。
   - 构造与包装：`AnyError.new(message: String) -> AnyError`、`context(move self, message: String) -> AnyError`、`aggregate(code: String, message: String, move children: []AnyError) -> AnyError`。
   - 查询：`code(self) -> String`、`message(self) -> String`、`cause_count(self) -> i64`。
 - **栈帧与辅助**：`ErrorFrame`、`ErrorFrames`、`bail`、`err_ctx`。

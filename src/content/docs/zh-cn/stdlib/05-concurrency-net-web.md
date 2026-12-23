@@ -14,7 +14,7 @@ Kova 采用**无染色结构化并发（Uncolored Concurrency）**与显式背�
 
 - **`TaskScope`**：
   - 构造：`TaskScope.new(mgr: TaskMgr, limit: Deadline) -> TaskScope`
-  - 清理：`defer scope.destroy()`（不可使用 `using let`）。
+  - 清理：`TaskScope` 是 `@unique` 类型并实现 `Drop`，离开作用域时自动完成清理。需要显式提前销毁时调用消费式 `scope.destroy()`。
   - 核心方法：
     - `spawn(self, move body: once fn() -> void) -> Result[void, SpawnErr]`
     - `try_spawn_permit[Payload](self) -> Result[SpawnPermit[Payload], SpawnErr]`（预留额度后再派生任务）
@@ -31,7 +31,7 @@ Kova 采用**无染色结构化并发（Uncolored Concurrency）**与显式背�
 - **`Channel[T]`**：标准无染色消息通道，配合 `select` 多路复用（`recv(ch)`、`send(ch, val)`、`tick(ms)`）。
 - **`ByteBoundedChannel[T]`**：按**字节预算**而非仅按消息条数实施背压的有界通道，防止大载荷消息导致内存飙升。
   - 构造：`ByteBoundedChannel.new(byte_limit: i64) -> ByteBoundedChannel[T]`
-  - 清理：`defer ch.destroy()`（不可使用 `using let`）。
+  - 清理：`Channel` 的所有权由 `@unique` 值持有，作用域退出时自动关闭并释放。需要显式提前关闭时调用消费式 `ch.close()` 或 `ch.destroy()`。
   - 预留-释放协议：`@must_use reserve(self, payload_bytes: ByteSize) -> Result[ByteReservation, ByteChanErr]`、`reserve_until(...)`、`recv(self)`、`recv_until(self, limit: Deadline)`、`release_reservation(self, move reservation: ByteReservation)`。
 - **子包**：
   - `std.sync.broadcast`：一对多广播通道（`BroadcastChannel`、`BroadcastReceiver`、`BroadcastErr`）。

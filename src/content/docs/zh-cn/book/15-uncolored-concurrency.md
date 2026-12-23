@@ -33,15 +33,13 @@ import std.time.{Deadline, Duration}
 
 pub fn run_fanout(mgr: TaskMgr, ids: []i64) -> Result[Vec[i64], SpawnErr] {
     let ch = Channel[i64].new(ids.len())
-    defer ch.destroy()
 
     let processed = Mutex[i64].new(0)
     defer processed.destroy()
 
     // 在边界一次性计算绝对单调截止时间（500ms），绝不在子任务里重置
-    let deadline = Deadline.after(Duration.from_ms(500))
+    let deadline = Deadline.after(Duration.from_millis(500))
     let scope = TaskScope.new(mgr, deadline)
-    defer scope.destroy()
 
     for id in ids {
         let out = ch
@@ -101,7 +99,7 @@ fn main() {
 }
 ```
 
-请留意销毁顺序：先写 `defer mgr.destroy()`，再写 `defer scope.destroy()`。由于 `defer` 按后进先出（LIFO）执行，作用域会先取消并排干全部子任务，然后管理器才释放线程池。
+`TaskScope` 是 `@unique` 类型并实现 `Drop`。离开作用域时，它会自动取消、排干并释放所有子任务。`Channel` 也会在拥有者离开作用域时自动关闭并释放。需要提前结束生命周期时，使用消费式 `scope.destroy()` 或 `ch.destroy()`。
 
 ---
 
@@ -218,10 +216,8 @@ pub fn parallel_route_lookup(
     hashes: []u64,
 ) -> Result[Vec[i64], SpawnErr] {
     let ch = Channel[i64].new(hashes.len())
-    defer ch.destroy()
 
-    let scope = TaskScope.new(mgr, Deadline.after(Duration.from_ms(200)))
-    defer scope.destroy()
+    let scope = TaskScope.new(mgr, Deadline.after(Duration.from_millis(200)))
 
     for h in hashes {
         let out = ch

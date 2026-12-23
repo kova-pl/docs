@@ -31,11 +31,11 @@ kova test . --batch --format=agent
 
 ```kova
 import std.testing.sim.{SimUniverse, DecisionLog}
+import std.time.{Duration}
 
 @test
 fn test_network_partition_recovery() {
-    let sim = SimUniverse.new(42, 5_000_000)
-    defer sim.destroy()
+    let sim = SimUniverse.new(42, Duration.from_millis(5_000))
 
     let log = DecisionLog.new()
     defer log.destroy()
