@@ -4,16 +4,25 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
 KOVA_BLOCK = re.compile(r"^```kova\s*$", re.MULTILINE)
 BANNED_PATTERNS = (
     (re.compile(r"Duration\.from_ms\b"), "use Duration.from_millis"),
-    (re.compile(r"defer\s+(?:err\.)?(?:drop|destroy)\(\)"),
+    (re.compile(r"defer\s+err\.(?:drop|destroy)\(\)"),
      "AnyError cleanup is automatic through Drop"),
+    (re.compile(r"import\s+std\.task\.\{[^}]*\bDeadline\b"),
+     "import Deadline from std.time"),
+    (re.compile(r"defer\s+(?:scope|ch|results)\.destroy\(\)"),
+     "TaskScope and Channel cleanup is automatic through Drop"),
+    (re.compile(r"SimUniverse\.(?:new|create)\([^,\n]+,\s*\d"),
+     "SimUniverse max_drift must be a Duration"),
 )
 
 
@@ -41,13 +50,35 @@ def check_document(path: Path) -> list[str]:
     return errors
 
 
+def check_kova_blocks(path: Path, kova_bin: str | None) -> list[str]:
+    if not kova_bin:
+        return []
+    errors: list[str] = []
+    for index, block in enumerate(extract_kova_blocks(path.read_text(encoding="utf-8")), 1):
+        with tempfile.NamedTemporaryFile("w", suffix=".kova", encoding="utf-8") as source:
+            source.write(block)
+            source.flush()
+            result = subprocess.run(
+                [kova_bin, "check", source.name],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        if result.returncode:
+            detail = (result.stderr or result.stdout).strip().splitlines()[-1]
+            errors.append(f"{path}: Kova block {index} failed: {detail}")
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("root", nargs="?", type=Path, default=Path("src/content/docs"))
+    parser.add_argument("--kova-bin", default=os.environ.get("KOVA_BIN"))
     args = parser.parse_args()
     errors: list[str] = []
     for path in sorted(args.root.rglob("*.md")) + sorted(args.root.rglob("*.mdx")):
         errors.extend(check_document(path))
+        errors.extend(check_kova_blocks(path, args.kova_bin))
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
