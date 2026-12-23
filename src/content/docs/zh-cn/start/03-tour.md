@@ -63,6 +63,7 @@ pub fn main() -> i64 {
     defer tasks.destroy()
 
     let results = Channel[ProbeReport].new(8)
+    defer results.destroy()
 
     let deadline = Deadline.after(Duration.from_secs(5))
     let scope = TaskScope.new(tasks, deadline)

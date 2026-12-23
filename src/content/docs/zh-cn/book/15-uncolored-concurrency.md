@@ -217,6 +217,7 @@ pub fn parallel_route_lookup(
     hashes: []u64,
 ) -> Result[Vec[i64], SpawnErr] {
     let ch = Channel[i64].new(hashes.len())
+    defer ch.destroy()
 
     let scope = TaskScope.new(mgr, Deadline.after(Duration.from_millis(200)))
 
