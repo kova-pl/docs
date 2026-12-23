@@ -74,8 +74,8 @@ Kova 标准库中持有资源的 `@unique` 类型通过 `impl Drop` 在作用域
 - `ArenaMgr.destroy(self) -> void`
 - `AnyError`：`@unique` + `impl Drop`
 - `TaskScope`：`@unique` + `impl Drop`
-- `Channel`：由拥有者消费式 `close(move self)` / `destroy(move self)`
-- `ByteBoundedChannel.destroy(self) -> void`
+- `Channel`：通道本身没有 `Drop`，由拥有者消费式 `close(move self)` / `destroy(move self)`，通常配合 `defer ch.destroy()`
+- `ByteBoundedChannel`：通道本身没有 `Drop`，由拥有者调用 `destroy(move self)` 释放。其 `ByteReservation` 实现 `Drop`，会自动释放未提交的预留
 
 对于仍由调用方负责的资源，将 `destroy` 与 `defer` 紧邻资源创建处成对编写。`@unique` 类型则由编译器根据所有权在作用域退出时调用 `Drop`：
 
