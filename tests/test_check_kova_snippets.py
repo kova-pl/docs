@@ -20,6 +20,14 @@ ignored
 """
         self.assertEqual(extract_kova_blocks(text), ["let value = 1\n"])
 
+    def test_reports_unterminated_kova_fence(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "example.md"
+            path.write_text("```kova\nlet value = 1\n", encoding="utf-8")
+            errors = check_document(path)
+
+        self.assertEqual(errors, [f"{path}: unterminated ```kova fence"])
+
     def test_rejects_known_drift(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "example.md"

@@ -41,6 +41,8 @@ def extract_kova_blocks(text: str) -> list[str]:
             in_block = False
         elif in_block:
             current.append(line)
+    if in_block:
+        raise ValueError("unterminated ```kova fence")
     return blocks
 
 
@@ -48,6 +50,10 @@ def check_document(path: Path) -> list[str]:
     text = path.read_text(encoding="utf-8")
     errors = [f"{path}: {message}" for pattern, message in BANNED_PATTERNS
               if pattern.search(text)]
+    try:
+        extract_kova_blocks(text)
+    except ValueError as error:
+        errors.append(f"{path}: {error}")
     return errors
 
 
@@ -55,7 +61,11 @@ def check_kova_blocks(path: Path, kova_bin: str | None) -> list[str]:
     if not kova_bin:
         return []
     errors: list[str] = []
-    for index, block in enumerate(extract_kova_blocks(path.read_text(encoding="utf-8")), 1):
+    try:
+        blocks = extract_kova_blocks(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return []
+    for index, block in enumerate(blocks, 1):
         with tempfile.NamedTemporaryFile("w", suffix=".kova", encoding="utf-8") as source:
             source.write(block)
             source.flush()
