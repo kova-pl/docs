@@ -32,6 +32,12 @@ ignored
             path.write_text("```kova\nlet value = 1\n```\n", encoding="utf-8")
             self.assertEqual(check_document(path), [])
 
+    def test_channel_destroy_is_valid_cleanup(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "example.md"
+            path.write_text("```kova\nlet ch = Channel[i64].new(1)\ndefer ch.destroy()\n```\n", encoding="utf-8")
+            self.assertEqual(check_document(path), [])
+
     def test_kova_check_fails_when_compiler_is_missing(self):
         stderr = io.StringIO()
         with TemporaryDirectory() as directory, \
