@@ -154,10 +154,8 @@ pub fn run_engine(
     budget_ms: i64,
 ) -> Result[EngineReport, SpawnErr] {
     let in_ch = Channel[Option[JobPacket]].new(jobs.len() + workers + 1)
-    defer in_ch.destroy()
 
     let out_ch = Channel[JobVerdict].new(jobs.len() + 1)
-    defer out_ch.destroy()
 
     let active_workers = Mutex[usize].new(workers)
     defer active_workers.destroy()
@@ -357,8 +355,8 @@ run_engine 栈帧退出时（LIFO 逆序销毁）:
   1. frame_buf 自动 drop            ◀── 先释放 @unique 结果切片缓冲
   2. `TaskScope` 的 `Drop` 实现          ◀── 作用域退出时取消并排干全部仍在飞的 Worker
   3. defer active_workers.destroy() ◀── 所有 Worker 已退出，安全销毁 Mutex
-  4. defer out_ch.destroy()         ◀── 销毁输出通道
-  5. defer in_ch.destroy()          ◀── 销毁输入通道
+  4. `Channel` 的 `Drop` 实现       ◀── 自动关闭并释放输出通道
+  5. `Channel` 的 `Drop` 实现       ◀── 自动关闭并释放输入通道
 main 栈帧退出时:
   6. defer mgr.destroy()            ◀── 最后销毁线程池管理器
 ```

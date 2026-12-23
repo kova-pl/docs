@@ -53,7 +53,7 @@ Kova 对应用源码开放封闭集合的 **18 个公开注解**：
   - 冻结不可变共享：`ref frozen x`
 - **清理约定**：
   - `defer obj.drop()`：常规集合与缓冲类型（`Vec`、`AnyError`、`BufFileReader`、`JsonBuilder`）。
-  - `defer mgr.destroy()`：区域管理器与并发原语（`ArenaMgr`、`TaskScope`、`ByteBoundedChannel`、`SharedTlsClientConfig`）。
+  - `defer mgr.destroy()`：仍由调用方管理的区域管理器与句柄（`ArenaMgr`、`SharedTlsClientConfig`）。`TaskScope` 与 `Channel` 通过 `@unique` + `Drop` 自动清理。
 - **错误处理操作符**：
   - `?`：将 `Result[T, E]` 中的 `Err` 或 `Option[T]` 中的 `None` 向上传播。
   - `?.`：可选链访问。
