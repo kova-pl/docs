@@ -67,7 +67,7 @@ fn example() -> void {
 ```
 
 :::tip[什么时候该加 `@unique`？]
-经验法则：**“拥有唯一清理义务或一次性的状态转移”才加 `@unique`**。例如 `TaskScope`、`RwLock` 的 `WriteGuard`、`Channel` 端点、`SendPermit`；而轻量句柄或只读配置快照（如 `ArenaMgr`、`Point`）保持普通值语义，配合 `with (mem: ...)` 或借用使用会更符合人体工程学。
+经验法则：**“拥有唯一清理义务或一次性的状态转移”才加 `@unique`**。例如 `TaskScope`、`RwLock` 的 `WriteGuard`、`SendPermit`；`Channel` 是可共享的普通句柄，由拥有者显式销毁；而轻量句柄或只读配置快照（如 `ArenaMgr`、`Point`）保持普通值语义，配合 `with (mem: ...)` 或借用使用会更符合人体工程学。
 :::
 
 ---

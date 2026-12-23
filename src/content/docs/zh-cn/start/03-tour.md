@@ -67,7 +67,6 @@ pub fn main() -> i64 {
 
     let deadline = Deadline.after(Duration.from_secs(5))
     let scope = TaskScope.new(tasks, deadline)
-    defer scope.destroy()
 
     for i in 0..targets.len() {
         let url = targets.index_get(i)
@@ -139,14 +138,13 @@ let tasks = TaskMgr.new(4)
 defer tasks.destroy()
 ```
 
-Kova 没有全局 GC，资源生命周期一目了然：在创建资源后紧接着写上 `defer .drop()` 或 `defer .destroy()`，无论函数从哪个分支返回，清理动作都会按**后进先出（LIFO）**顺序执行。编译器也会静态检查你是否遗漏了清理调用。
+Kova 没有全局 GC。标记为 `@unique` 并实现 `Drop` 的资源会在离开作用域时自动清理，所有权通过 `move` 转移后由新的拥有者负责。仍需手动管理的资源可以使用 `defer`，编译器会静态检查所有权与清理路径。
 
 ### 4. 无染色结构化并发：`TaskScope` 与 `Deadline`
 
 ```kova
 let deadline = Deadline.after(Duration.from_secs(5))
 let scope = TaskScope.new(tasks, deadline)
-defer scope.destroy()
 ```
 
 注意 `probe_one` 是一个普通的 `@io` 函数，既没有 `async` 关键字，也不需要两套 HTTP 客户端。`TaskScope` 为这批探测任务绑定了 5 秒的统一截止时间（`Deadline`），并通过 `scope.join()` 确保所有并发任务收敛后才进入汇总阶段。

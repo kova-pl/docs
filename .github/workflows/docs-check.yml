@@ -1,0 +1,48 @@
+name: Documentation checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  docs-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run checker unit tests
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
+
+      - name: Check Kova snippets and API drift
+        run: |
+          # kova-pl/docs runners do not pre-install kova, so the Python checker is the default.
+          python3 scripts/check_kova_snippets.py
+          if [ -n "${KOVA_BIN:-}" ] || command -v kova >/dev/null 2>&1; then
+            python3 scripts/check_kova_snippets.py --kova-check
+          fi
+
+      - name: Build documentation
+        shell: bash
+        run: |
+          pnpm build >/tmp/astro-build.log 2>&1 || {
+            tail -n 80 /tmp/astro-build.log
+            exit 1
+          }
