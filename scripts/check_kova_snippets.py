@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -77,11 +78,22 @@ def main() -> int:
     parser.add_argument("--kova-check", action="store_true",
                         help="run kova check for each fenced block")
     args = parser.parse_args()
+    if args.kova_check:
+        kova_bin = args.kova_bin or shutil.which("kova")
+        if not kova_bin or not shutil.which(kova_bin):
+            print(
+                "--kova-check requires an executable Kova compiler. "
+                "Set KOVA_BIN or install kova on PATH.",
+                file=sys.stderr,
+            )
+            return 2
+    else:
+        kova_bin = args.kova_bin
     errors: list[str] = []
     for path in sorted(args.root.rglob("*.md")) + sorted(args.root.rglob("*.mdx")):
         errors.extend(check_document(path))
         if args.kova_check:
-            errors.extend(check_kova_blocks(path, args.kova_bin))
+            errors.extend(check_kova_blocks(path, kova_bin))
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1

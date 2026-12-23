@@ -1,8 +1,11 @@
+import contextlib
+import io
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from scripts.check_kova_snippets import check_document, extract_kova_blocks
+from scripts.check_kova_snippets import check_document, extract_kova_blocks, main
 
 
 class ExtractKovaBlocksTests(unittest.TestCase):
@@ -28,6 +31,18 @@ ignored
             path = Path(directory) / "example.md"
             path.write_text("```kova\nlet value = 1\n```\n", encoding="utf-8")
             self.assertEqual(check_document(path), [])
+
+    def test_kova_check_fails_when_compiler_is_missing(self):
+        stderr = io.StringIO()
+        with TemporaryDirectory() as directory, \
+                patch("scripts.check_kova_snippets.os.environ", {}), \
+                patch("scripts.check_kova_snippets.shutil.which", return_value=None), \
+                patch("sys.argv", ["check_kova_snippets.py", directory, "--kova-check"]), \
+                contextlib.redirect_stderr(stderr):
+            result = main()
+
+        self.assertEqual(result, 2)
+        self.assertIn("requires an executable Kova compiler", stderr.getvalue())
 
 
 if __name__ == "__main__":
