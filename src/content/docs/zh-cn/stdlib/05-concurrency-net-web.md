@@ -31,7 +31,7 @@ Kova 采用**无染色结构化并发（Uncolored Concurrency）**与显式背�
 - **`Channel[T]`**：标准无染色消息通道，配合 `select` 多路复用（`recv(ch)`、`send(ch, val)`、`tick(ms)`）。
 - **`ByteBoundedChannel[T]`**：按**字节预算**而非仅按消息条数实施背压的有界通道，防止大载荷消息导致内存飙升。
   - 构造：`ByteBoundedChannel.new(byte_limit: i64) -> ByteBoundedChannel[T]`
-  - 清理：`Channel` 与 `ByteBoundedChannel` 都需要由拥有者通过 `defer ch.destroy()` 显式释放。`close()` 会关闭通道，`ByteBoundedChannel` 仍会保留队列中的值供排空。
+  - 清理：`Channel` 与 `ByteBoundedChannel` 都需要由拥有者通过 `defer channel.destroy()` 显式释放。`close()` 会关闭通道，`ByteBoundedChannel` 仍会保留队列中的值供排空。
   - RAII：`ByteReservation` 实现 `Drop`，离开作用域时会自动释放尚未提交的字节预留。
   - 预留-释放协议：`@must_use reserve(self, payload_bytes: ByteSize) -> Result[ByteReservation, ByteChanErr]`、`reserve_until(...)`、`recv(self)`、`recv_until(self, limit: Deadline)`、`release_reservation(self, move reservation: ByteReservation)`。
 - **子包**：
