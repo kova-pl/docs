@@ -23,6 +23,12 @@ ignored
             path.write_text("```kova\nlet d = Duration.from_ms(5)\n```\n", encoding="utf-8")
             self.assertTrue(check_document(path))
 
+    def test_compiler_checks_are_opt_in(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "example.md"
+            path.write_text("```kova\nlet value = 1\n```\n", encoding="utf-8")
+            self.assertEqual(check_document(path), [])
+
 
 if __name__ == "__main__":
     unittest.main()

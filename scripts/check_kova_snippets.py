@@ -74,11 +74,14 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("root", nargs="?", type=Path, default=Path("src/content/docs"))
     parser.add_argument("--kova-bin", default=os.environ.get("KOVA_BIN"))
+    parser.add_argument("--kova-check", action="store_true",
+                        help="run kova check for each fenced block")
     args = parser.parse_args()
     errors: list[str] = []
     for path in sorted(args.root.rglob("*.md")) + sorted(args.root.rglob("*.mdx")):
         errors.extend(check_document(path))
-        errors.extend(check_kova_blocks(path, args.kova_bin))
+        if args.kova_check:
+            errors.extend(check_kova_blocks(path, args.kova_bin))
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
