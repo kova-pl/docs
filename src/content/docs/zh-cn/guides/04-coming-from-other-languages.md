@@ -57,7 +57,7 @@ sidebar:
 3. **结构体默认按值传递且无隐式 `nil`**：
    可空性只能用 `Option[T]`（`Some(v)` / `None`）表达；大结构体传递请使用 `ref` 参数（否则触发 `W1207` 拷贝告警）。
 4. **通道与容器按作用域确定性回收，且传输 `@unique` 不丢所有权**：
-   `Channel[T]` 与标准容器均属于 `@unique` 资源，离开作用域时自动调用 `drop` 确定性释放（不依赖 GC）；向有界通道发送 `@unique` 资源时，使用两阶段 `ch.reserve_deadline(limit)` 获取 `SendPermit[T]`，避免超时丢弃资源。
+   `Channel[T]` 是可共享的普通句柄，不属于 `@unique` 资源，也不会自动调用 `drop`。创建后由拥有者登记 `defer ch.destroy()`，向有界通道发送 `@unique` 资源时，使用两阶段 `ch.reserve_deadline(limit)` 获取 `SendPermit[T]`，避免超时丢弃资源。
 5. **用绝对单调 `Deadline` 替代到处透传 `context.Context`**：
    全链路透传 `std.time.Deadline` 防止重试导致超时漂移；能力依赖通过显式参数传递，而非往 `context.WithValue` 里塞无类型键值。
 

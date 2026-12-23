@@ -33,6 +33,7 @@ import std.time.{Deadline, Duration}
 
 pub fn run_fanout(mgr: TaskMgr, ids: []i64) -> Result[Vec[i64], SpawnErr] {
     let ch = Channel[i64].new(ids.len())
+    defer ch.destroy()
 
     let processed = Mutex[i64].new(0)
     defer processed.destroy()
@@ -99,7 +100,7 @@ fn main() {
 }
 ```
 
-`TaskScope` 是 `@unique` 类型并实现 `Drop`。离开作用域时，它会自动取消、排干并释放所有子任务。`Channel` 也会在拥有者离开作用域时自动关闭并释放。需要提前结束生命周期时，使用消费式 `scope.destroy()` 或 `ch.destroy()`。
+`TaskScope` 是 `@unique` 类型并实现 `Drop`。离开作用域时，它会自动取消、排干并释放所有子任务。`Channel` 是可共享的普通句柄，不是 `@unique` 类型，也不实现 `Drop`。创建后应由拥有者登记 `defer ch.destroy()`，需要提前结束生命周期时调用消费式 `ch.destroy()`。
 
 ---
 
